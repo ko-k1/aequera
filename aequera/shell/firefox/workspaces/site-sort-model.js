@@ -9,11 +9,13 @@
 //
 // Sorting runs only when the user asks (Ctrl+Alt+S, the tab context menu,
 // the command surface) and only on the active workspace's visible tabs.
-// Tabs are ordered by site (registrable domain), then by address; web pages
-// come first, other pages (about:, file:, extension pages) after them. A site
-// with more than `over` tabs moves to a workspace named after it (an
-// existing one of that name is reused), so one busy site no longer buries
-// the rest. The window controller (aequera-workspaces.js) applies the plan.
+// Tabs are ordered by site (registrable domain), then by host (the site
+// itself, then its "www." host, then other subdomains), then by address;
+// web pages come first, other pages (about:, file:, extension pages) after
+// them. A site with more than `over` tabs moves to a workspace named after
+// it (an existing one of that name is reused), so one busy site no longer
+// buries the rest. The window controller (aequera-workspaces.js) applies
+// the plan.
 
 var AequeraSiteSortModel = (() => {
   "use strict";
@@ -38,6 +40,45 @@ var AequeraSiteSortModel = (() => {
       .toLowerCase();
   }
 
+  /** The address's host as compared: lower-case, without user information or
+   *  a port. "" when the address has no host. */
+  function hostKey(url) {
+    const match = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(
+      String(url ?? "")
+    );
+    return (match?.[1] ?? "").toLowerCase();
+  }
+
+  /** The host's place in its site: 0 for the site itself (example.com), 1
+   *  for its "www." host, 2 for any other subdomain. */
+  function hostRank(tab) {
+    const site = String(tab.site ?? "").toLowerCase();
+    if (!site) {
+      return 0;
+    }
+    const host = hostKey(tab.url);
+    if (host === site) {
+      return 0;
+    }
+    return host === `www.${site}` ? 1 : 2;
+  }
+
+  /** The host below the site's registrable domain: "" for example.com,
+   *  "www" for www.example.com, "docs" for docs.example.com. A host that is
+   *  not the site or a subdomain of it compares as the whole host; a page
+   *  without a site compares as "". */
+  function subdomainKey(tab) {
+    const site = String(tab.site ?? "").toLowerCase();
+    if (!site) {
+      return "";
+    }
+    const host = hostKey(tab.url);
+    if (host === site) {
+      return "";
+    }
+    return host.endsWith(`.${site}`) ? host.slice(0, -site.length - 1) : host;
+  }
+
   // Plain code-unit comparison: the same order in every locale.
   const compareStrings = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -47,6 +88,8 @@ var AequeraSiteSortModel = (() => {
     }
     return (
       compareStrings(a.site ?? "", b.site ?? "") ||
+      hostRank(a) - hostRank(b) ||
+      compareStrings(subdomainKey(a), subdomainKey(b)) ||
       compareStrings(addressKey(a.url), addressKey(b.url))
     );
   }
@@ -131,7 +174,16 @@ var AequeraSiteSortModel = (() => {
     };
   }
 
-  return { DEFAULT_OVER, normalizeOver, addressKey, compareTabs, planSort };
+  return {
+    DEFAULT_OVER,
+    normalizeOver,
+    addressKey,
+    hostKey,
+    hostRank,
+    subdomainKey,
+    compareTabs,
+    planSort,
+  };
 })();
 
 if (typeof module == "object" && module.exports) {

@@ -417,9 +417,11 @@ the end of the tab context menu, or the command surface's "Sort tabs by site"
 sorts the active workspace's visible tabs.
 
 - Order: by site (registrable domain, so `docs.github.com` sorts with
-  `github.com`), then by address (scheme and `www.` ignored); web pages
-  first, other pages (about:, file:, extension pages) after them. Ties keep
-  their order. The sorted tabs start where the first of them was.
+  `github.com`), then by host (`github.com` first, then `www.github.com`,
+  then other subdomains such as `api.github.com` or `docs.github.com`), then
+  by address (scheme and `www.` ignored); web pages first, other pages
+  (about:, file:, extension pages) after them. Ties keep their order. The
+  sorted tabs start where the first of them was.
 - A site with more than `aequera.tabs.sortBySite.over` tabs (default 7; 0
   never moves) moves to a workspace named after it, appended in sorted
   order; an existing workspace of that name (any case) is reused. The

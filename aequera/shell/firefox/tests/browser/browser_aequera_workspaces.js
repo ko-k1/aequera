@@ -378,7 +378,7 @@ add_task(async function test_shortcut_sorts_by_site_and_moves_busy_sites() {
   Assert.deepEqual(
     visibleUrls(),
     ["https://example.net/a", "https://example.org/a", "https://example.org/b", "about:robots"],
-    "sorted by site, then address; the non-web page last"
+    "sorted by site, then host, then address; the non-web page last"
   );
   const site = workspaceNamed("example.com");
   ok(site, "9 example.com tabs (more than 7) got a workspace named after the site");
