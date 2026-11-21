@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import model from "./site-sort-model.js";
 
-const { DEFAULT_OVER, normalizeOver, addressKey, planSort } = model;
+const { DEFAULT_OVER, normalizeOver, addressKey, hostKey, hostRank, subdomainKey, planSort } =
+  model;
 
 const WORKSPACES = [{ id: "ws-1", name: "Personal" }];
 let accessed = 0;
@@ -36,7 +37,32 @@ test("addressKey ignores the scheme and www.", () => {
   assert.equal(addressKey("about:config"), "about:config");
 });
 
-test("sorts by site, then address; non-web pages last", () => {
+test("hostKey ignores user information, the port, and case.", () => {
+  assert.equal(hostKey("https://user:secret@WWW.Example.com:8443/A"), "www.example.com");
+  assert.equal(hostKey("http://[::1]:8080/"), "[::1]");
+  assert.equal(hostKey("about:config"), "");
+  assert.equal(hostKey("file:///home/x.txt"), "");
+});
+
+test("hostRank puts the site first, then www., then other subdomains", () => {
+  assert.equal(hostRank(tab("https://example.com/a", "example.com")), 0);
+  assert.equal(hostRank(tab("https://www.example.com/a", "example.com")), 1);
+  assert.equal(hostRank(tab("https://docs.example.com/a", "example.com")), 2);
+  assert.equal(hostRank(tab("https://www.docs.example.com/a", "example.com")), 2);
+  assert.equal(hostRank(tab("http://localhost:3000/a", "localhost")), 0);
+  assert.equal(hostRank(tab("file://server/x", null)), 0);
+});
+
+test("subdomainKey is empty for the site itself; else the subdomain", () => {
+  assert.equal(subdomainKey(tab("https://example.com/a", "example.com")), "");
+  assert.equal(subdomainKey(tab("https://www.example.com/a", "example.com")), "www");
+  assert.equal(subdomainKey(tab("https://docs.example.com/a", "example.com")), "docs");
+  assert.equal(subdomainKey(tab("https://a.docs.example.com/a", "example.com")), "a.docs");
+  assert.equal(subdomainKey(tab("http://localhost:3000/a", "localhost")), "");
+  assert.equal(subdomainKey(tab("file://server/x", null)), "");
+});
+
+test("sorts by site, then host, then address; non-web pages last", () => {
   const tabs = [
     tab("about:newtab", null),
     tab("https://news.ycombinator.com/item", "ycombinator.com"),
@@ -48,14 +74,33 @@ test("sorts by site, then address; non-web pages last", () => {
   const plan = planSort(WORKSPACES, "ws-1", tabs);
   assert.deepEqual(plan.order, [
     "https://www.bbc.co.uk/news",
-    "https://docs.github.com/z",
     "http://github.com/a",
+    "https://docs.github.com/z",
     "https://news.ycombinator.com/item",
     "about:newtab",
     "file:///home/x.txt",
   ]);
   assert.deepEqual(plan.moves, []);
   assert.equal(plan.select, null);
+});
+
+test("within a site, the site itself sorts first, then www., then other subdomains", () => {
+  const tabs = [
+    tab("https://docs.github.com/z", "github.com"),
+    tab("https://gist.github.com/a", "github.com"),
+    tab("https://github.com/b", "github.com"),
+    tab("https://api.github.com/c", "github.com"),
+    tab("https://www.github.com/w", "github.com"),
+    tab("https://github.com/a", "github.com"),
+  ];
+  assert.deepEqual(planSort(WORKSPACES, "ws-1", tabs).order, [
+    "https://github.com/a",
+    "https://github.com/b",
+    "https://www.github.com/w",
+    "https://api.github.com/c",
+    "https://docs.github.com/z",
+    "https://gist.github.com/a",
+  ]);
 });
 
 test("equal addresses keep their tab order (stable)", () => {
