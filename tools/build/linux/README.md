@@ -59,7 +59,10 @@ bash tools/build/linux/nixos/aequera-run.sh [--persistent]
 
 They run inside `steam-run` and keep temp files, the fontconfig cache, and
 crash dumps under `.tmp/nixos/`, because the shared `~/.cache/fontconfig`
-crashes the browser at startup (`nixos/env.sh` has the details). The local
+crashes the browser at startup (`nixos/env.sh` has the details). They also
+restore the host's `GTK_IM_MODULE` after steam-run's profile forces `xim`:
+under Wayland GTK cannot create an XIM context, so fcitx5/mozc would receive
+no client context and Japanese input would silently not compose. The local
 benchmark has its own wrapper, `tools/benchmark/browser-bench-nixos.sh`.
 
 ## Where Linux lives in the repo

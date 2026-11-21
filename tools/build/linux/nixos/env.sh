@@ -10,7 +10,11 @@
 #   - TMPDIR under .tmp/: steam-run cannot see /tmp/nix-shell.* dirs;
 #   - XDG_CACHE_HOME under .tmp/: the host ~/.cache/fontconfig crashes the
 #     browser at startup (SIGSEGV in FcNameUnparseLangSet);
-#   - MINIDUMP_SAVE_PATH under .tmp/: crash dumps survive temp profiles.
+#   - MINIDUMP_SAVE_PATH under .tmp/: crash dumps survive temp profiles;
+#   - the host's GTK_IM_MODULE restored after steam-run's /etc/profile sets
+#     it to xim: on Wayland GTK cannot create an XIM context, so Firefox sees
+#     XMODIFIERS=@im=fcitx but no working client context and never composes
+#     (fcitx5/mozc Japanese input). steam-run's xim default is for X11 only.
 # Expects ROOT (repo root) to be set by the caller. Runs in
 # worktree/${AEQUERA_WORKTREE:-firefox} (candidate: the rebased candidate).
 
@@ -28,9 +32,23 @@ nixos_fhs_exec() {
       exit 2 ;;
   esac
   cd "$ROOT/worktree/$wt"
+  # steam-run's /etc/profile exports GTK_IM_MODULE=xim (an X11-era IME path);
+  # on Wayland GTK then fails to create the context, while XMODIFIERS still
+  # tells Firefox to wait for fcitx. Carry the host's choice through and set
+  # it after that profile has run.
+  local host_gtk_im_module="${GTK_IM_MODULE-}"
   exec env -u LD_LIBRARY_PATH \
     TMPDIR="$state/tmp" \
     XDG_CACHE_HOME="$state/cache" \
     MINIDUMP_SAVE_PATH="$state/dumps" \
-    steam-run bash "$@"
+    AEQUERA_HOST_GTK_IM_MODULE="$host_gtk_im_module" \
+    steam-run bash -c '
+      if [ -n "${AEQUERA_HOST_GTK_IM_MODULE:-}" ]; then
+        export GTK_IM_MODULE="$AEQUERA_HOST_GTK_IM_MODULE"
+      else
+        unset GTK_IM_MODULE
+      fi
+      unset AEQUERA_HOST_GTK_IM_MODULE
+      exec bash "$@"
+    ' aequera-fhs "$@"
 }
