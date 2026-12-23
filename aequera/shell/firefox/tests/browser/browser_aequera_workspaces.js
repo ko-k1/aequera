@@ -778,3 +778,87 @@ add_task(async function test_dock_by_keyboard() {
   is(dockButtonFor(work).getAttribute("aria-label"), "Work, 1 tab", "one tab, in the singular");
   await resetWorkspaces();
 });
+
+add_task(async function test_revealed_rows_clear_the_edge_fade() {
+  await resetWorkspaces();
+  for (let i = 2; i < 10; i++) {
+    ws().state = AequeraWorkspaceModel.createWorkspace(ws().state, `Space ${i}`).state;
+  }
+  ws().save();
+  ws().render();
+  const list = document.getElementById("aequera-workspace-list");
+  const ids = ws().state.workspaces.map(w => w.id);
+  const FADE = 10;
+  const clear = id => {
+    const row = dockButtonFor(id).getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    return row.top >= box.top + FADE && row.bottom <= box.bottom - FADE;
+  };
+  // Rows with more of the list past them, in both directions.
+  ws().switchTo(ids[6]);
+  await TestUtils.waitForCondition(() => clear(ids[6]), "the active row, scrolled to going down");
+  ws().switchTo(ids[2]);
+  await TestUtils.waitForCondition(() => clear(ids[2]), "and going up");
+  dockButtonFor(ids[2]).focus();
+  for (let i = 0; i < 4; i++) {
+    EventUtils.synthesizeKey("KEY_ArrowDown");
+  }
+  is(document.activeElement, dockButtonFor(ids[6]), "the arrow keys moved focus");
+  await TestUtils.waitForCondition(() => clear(ids[6]), "the focused row");
+  await resetWorkspaces();
+});
+
+add_task(async function test_active_dot_travels_and_highlight_needs_the_widened_rail() {
+  const ROOT = document.documentElement;
+  const list = document.getElementById("aequera-workspace-list");
+  const circle = () => getComputedStyle(list, "::after");
+  /** The accent circle's top edge, in the list. */
+  const at = () => parseFloat(circle().translate.split(" ")[1] ?? 0);
+  const highlight = () => Number(getComputedStyle(list, "::before").opacity);
+  const moving = () => list.getAnimations({ subtree: true }).filter(a => a.effect.pseudoElement == "::after");
+  const restsOn = id => {
+    const row = dockButtonFor(id);
+    const dot = row.querySelector(".aequera-ws-dot").getBoundingClientRect();
+    return Math.abs(at() - (row.offsetTop + dot.top - row.getBoundingClientRect().top)) < 0.5;
+  };
+  await SpecialPowers.pushPrefEnv({
+    set: [["aequera.motion.durationMs", 1000], ["aequera.rail.pinned", false]],
+  });
+  const [personal, work, play] = await threeWorkspaces();
+  gBrowser.selectedBrowser.focus();
+  EventUtils.synthesizeMouseAtCenter(document.getElementById("tabbrowser-tabbox"), { type: "mousemove" });
+  await TestUtils.waitForCondition(() => !ROOT.hasAttribute("aequera-rail-content-expanded"), "collapsed");
+  await TestUtils.waitForCondition(() => highlight() == 0, "collapsed: no highlight, the dot says it");
+  await TestUtils.waitForCondition(() => !moving().length && restsOn(personal), "on the active row's dot");
+  const dotStyle = getComputedStyle(dockButtonFor(work).querySelector(".aequera-ws-dot"));
+  for (const name of ["width", "height", "borderTopLeftRadius"]) {
+    is(circle()[name], dotStyle[name], `the active circle has the other dots' ${name}`);
+  }
+
+  const dotOpacity = id => Number(getComputedStyle(dockButtonFor(id).querySelector(".aequera-ws-dot")).opacity);
+  await TestUtils.waitForCondition(() => dotOpacity(personal) == 0, "the gray dot does not show around it");
+
+  ws().switchTo(play);
+  is(moving().length, 1, "a switch moves it");
+  Assert.greater(dotOpacity(play), 0, "the next dot stays until the circle gets there");
+  await TestUtils.waitForCondition(() => at() > dockButtonFor(work).offsetTop, "it is on its way");
+  // Back up while it still travels: from where it is, not from either row.
+  const top = at();
+  ws().switchTo(work);
+  Assert.less(Math.abs(at() - top), 12, "a switch during a switch does not jump");
+  await TestUtils.waitForCondition(() => !moving().length && restsOn(work), "and lands on the last choice");
+
+  await SpecialPowers.pushPrefEnv({ set: [["aequera.rail.pinned", true]] });
+  await TestUtils.waitForCondition(() => highlight() == 1, "widened: the row is highlighted");
+  is(getComputedStyle(list, "::before").translate, `0px ${dockButtonFor(work).offsetTop}px`, "the active one");
+  await SpecialPowers.popPrefEnv();
+
+  await SpecialPowers.pushPrefEnv({ set: [["ui.prefersReducedMotion", 1]] });
+  await TestUtils.waitForCondition(() => matchMedia("(prefers-reduced-motion: reduce)").matches, "reduced motion");
+  ws().switchTo(personal);
+  is(moving().length, 0, "reduced motion: no travel");
+  ok(restsOn(personal), "the circle is there at once");
+  await SpecialPowers.popPrefEnv();
+  await SpecialPowers.popPrefEnv();
+  await resetWorkspaces();
+});

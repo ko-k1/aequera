@@ -403,6 +403,12 @@ the rest are parked with Firefox's native hidden tabs.
   workspace stays below it. A long list never takes the tab list's room.
 - In the dock, Up/Down and Home/End move focus between workspaces; Enter or
   Space switches.
+- The active workspace's dot is an accent circle, the same size as the others.
+  On a switch it travels to the new one; a switch during a switch continues
+  from where it is, and reduced motion places it at once. The row highlight
+  travels along but shows only in the widened rail. Both are drawn once by the
+  list from the active row's index (`--aequera-ws-index`), so nothing is
+  measured.
 - Pinned tabs are global (Firefox cannot hide them).
 - Only tabs hidden by workspaces are ever shown again; tabs hidden by
   extensions keep their state (extension privilege boundary).
@@ -940,8 +946,8 @@ address bar, tabs, dock, and drawer must be sane.
 - Pinned pills (prototype: drag a tab onto the top bar to pin it).
 - Command surface: `Ctrl+K` focus (Firefox uses it for web search; reclaiming
   it is a separate decision), zero-prefix Aequera rows, localized strings.
-- Workspaces: rename/delete/reorder, move tab to workspace, dot/row morph
-  animation, localized strings (English literals now).
+- Workspaces: rename/delete/reorder, move tab to workspace, localized
+  strings (English literals now).
 - Rail: resizable expanded width.
 - New tab: add/edit a shortcut and drag to reorder (Firefox's page has both;
   the Aequera page has pin, unpin, and dismiss).

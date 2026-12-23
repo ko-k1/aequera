@@ -36,6 +36,9 @@ var AequeraWorkspaces = (() => {
   // A tab whose discard failed (a beforeunload prompt, a dialog) is tried
   // again after this long instead of immediately.
   const UNLOAD_RETRY_MS = 60 * 1000;
+  // The active row stops this far from the list's edges, clear of their 10px
+  // fade (scroll-padding-block in aequera-workspaces.css does it for focus).
+  const EDGE_CLEARANCE_PX = 12;
   // The modifier Firefox's own tab digits leave free on this OS.
   const DIGIT_MODIFIER = AequeraPlatform.workspaceDigitModifier;
 
@@ -748,8 +751,9 @@ var AequeraWorkspaces = (() => {
           if (!row) {
             return null;
           }
-          const above = row.offsetTop - list.scrollTop;
-          const below = above + row.offsetHeight - list.clientHeight;
+          // Past the list's own ends, scrollTop clamps.
+          const above = row.offsetTop - EDGE_CLEARANCE_PX - list.scrollTop;
+          const below = above + row.offsetHeight + 2 * EDGE_CLEARANCE_PX - list.clientHeight;
           return above < 0 || below > 0 ? list.scrollTop + (above < 0 ? above : below) : null;
         })
         .then(top => {
@@ -838,8 +842,19 @@ var AequeraWorkspaces = (() => {
           this.list.insertBefore(node, this.list.children[index] ?? null);
         }
       });
+      this.placeActive();
       this.observeEdges();
       this.revealActive();
+    },
+
+    /**
+     * Tell the dock's CSS which row is active: it draws the accent circle and
+     * the highlight there, and they travel when the row changes. Rows are
+     * uniform, so an index is all it needs; nothing is measured.
+     */
+    placeActive() {
+      const { workspaces, active } = this.state;
+      this.list.style.setProperty("--aequera-ws-index", workspaces.findIndex(w => w.id === active));
     },
   };
 
