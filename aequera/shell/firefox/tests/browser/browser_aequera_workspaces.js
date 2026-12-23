@@ -639,7 +639,8 @@ add_task(async function test_middle_click_closes_a_workspace_with_one_tab_at_onc
   ws().switchTo(work);
   const workTab = gBrowser.selectedTab;
   BrowserTestUtils.startLoadingURIString(workTab.linkedBrowser, "data:text/html,<title>Work page</title>");
-  await BrowserTestUtils.browserLoaded(workTab.linkedBrowser);
+  // This page, not the new tab's own first one, which may still be on its way.
+  await BrowserTestUtils.browserLoaded(workTab.linkedBrowser, { wantLoad: url => url.startsWith("data:") });
   // Without a flush, SessionStore may see only the initial about:blank at
   // close and keep the tab only once its final update arrives, which can
   // take longer than the wait below on a loaded machine.
