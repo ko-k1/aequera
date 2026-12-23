@@ -224,7 +224,7 @@ fn todo_cmd(json: bool, cmd: &str, workstream: &str) -> ExitCode {
 /// Load the repository root and lock; on failure it is already reported.
 fn load_context(json: bool) -> Option<(std::path::PathBuf, lock::LockFile)> {
     let Some(root) = lock::discover() else {
-        output::fail(
+        let _ = output::fail(
             json,
             "No Aequera repository found",
             "walked up from the current directory without finding upstream/manifests/firefox.lock.",
@@ -233,7 +233,7 @@ fn load_context(json: bool) -> Option<(std::path::PathBuf, lock::LockFile)> {
     };
     match lock::load(&root) {
         Err(e) => {
-            output::fail(json, "Lock file unreadable", &e);
+            let _ = output::fail(json, "Lock file unreadable", &e);
             None
         }
         Ok(lock) => Some((root, lock)),
@@ -520,11 +520,11 @@ fn load_candidate_context(
     let (root, lock) = load_context(json)?;
     match lock::load_candidate(&root, &lock) {
         Err(e) => {
-            output::fail(json, "Candidate lock unreadable", &e);
+            let _ = output::fail(json, "Candidate lock unreadable", &e);
             None
         }
         Ok(None) => {
-            output::fail(
+            let _ = output::fail(
                 json,
                 "No candidate staged",
                 &format!(
