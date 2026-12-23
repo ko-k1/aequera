@@ -456,6 +456,48 @@ add_task(async function test_context_menu_sort_reuses_a_workspace_and_moves_the_
   await resetWorkspaces();
 });
 
+add_task(async function test_sort_knows_tabs_that_are_still_loading() {
+  await SpecialPowers.pushPrefEnv({ set: [[SORT_OVER_PREF, 1]] });
+  const home = ws().state.active;
+
+  // Restoring: no longer pending, and still about:blank.
+  const org = lazyTabs(["https://example.org/1", "https://example.org/2"]);
+  gBrowser.selectedTab = org[0];
+  ok(!org[0].hasAttribute("pending"), "the selected tab started loading");
+  is(org[0].linkedBrowser.currentURI.spec, "about:blank", "and has no address yet");
+  ws().sortBySite();
+  const orgSite = workspaceNamed("example.org");
+  ok(orgSite && org.every(t => memberOf(t) == orgSite.id), "it moves with its site");
+
+  // Opening: a server that takes the connection and never answers.
+  const server = Cc["@mozilla.org/network/server-socket;1"].createInstance(Ci.nsIServerSocket);
+  server.init(-1, true, -1);
+  const slow = ["a", "b"].map(path =>
+    gBrowser.addTab(`http://127.0.0.1:${server.port}/${path}`, {
+      inBackground: true,
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    })
+  );
+  const typed = gBrowser.addTab("about:blank", {
+    inBackground: true,
+    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+  });
+  typed.linkedBrowser.userTypedValue = `http://127.0.0.1:${server.port}/not-entered`;
+  await TestUtils.waitForCondition(() => slow.every(t => t.hasAttribute("busy")), "both pages are loading");
+  ok(
+    slow.every(t => t.linkedBrowser.currentURI.spec == "about:blank"),
+    "neither has an address yet"
+  );
+  ws().sortBySite();
+  const slowSite = workspaceNamed("127.0.0.1");
+  ok(slowSite && slow.every(t => memberOf(t) == slowSite.id), "they move to their site's workspace");
+  is(memberOf(typed), home, "an address typed but not entered does not count");
+
+  await resetWorkspaces();
+  server.close();
+  await SpecialPowers.popPrefEnv();
+});
+
 add_task(async function test_sort_threshold_pref() {
   await SpecialPowers.pushPrefEnv({ set: [[SORT_OVER_PREF, 0]] });
   lazyTabs([...exampleCom(12), "https://example.org/"]);

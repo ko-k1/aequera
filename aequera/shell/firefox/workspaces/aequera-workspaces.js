@@ -439,19 +439,30 @@ var AequeraWorkspaces = (() => {
       }
     },
 
-    sortInfo(tab) {
-      let uri = tab.linkedBrowser?.currentURI;
-      // A tab waiting to be restored shows about:blank until it loads; sort
-      // it by the page it will load.
-      if (tab.hasAttribute("pending") && (!uri || uri.spec === "about:blank")) {
-        try {
-          const { entries, index } = JSON.parse(SessionStore.getTabState(tab));
-          const url = entries?.[(index ?? entries.length) - 1]?.url;
-          if (url) {
-            uri = Services.io.newURI(url);
-          }
-        } catch {}
+    /**
+     * The page a tab shows, or the one it is about to: until a load commits
+     * (as long as a slow server takes), the tab itself says about:blank. A page
+     * being opened is in userTypedValue, which counts only once its load has
+     * started (before that it is text in the address bar); one being restored
+     * is in the session data.
+     */
+    uriOf(tab) {
+      const browser = tab.linkedBrowser;
+      const uri = browser?.currentURI;
+      if (uri && uri.spec !== "about:blank") {
+        return uri;
       }
+      try {
+        const opening = browser.didStartLoadSinceLastUserTyping() && browser.userTypedValue;
+        const { entries, index } = JSON.parse(SessionStore.getTabState(tab));
+        return Services.io.newURI(opening || entries[(index ?? entries.length) - 1].url);
+      } catch {
+        return uri;
+      }
+    },
+
+    sortInfo(tab) {
+      const uri = this.uriOf(tab);
       return {
         key: tab,
         url: uri?.spec ?? "",
