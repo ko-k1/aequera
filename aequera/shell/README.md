@@ -88,7 +88,8 @@ sidebar revamp. `patches/browser/aequera-rail` makes that possible:
 Aequera shows `#sidebar-container` as the rail and owns what the launcher did:
 width (collapsed = Firefox's `--tab-collapsed-width`, set to the 42px token
 rail: 30px token tabs + 2 x 6px inset; expanded =
-`aequera.rail.expandedWidth`) as a plain, interruptible CSS transition;
+`aequera.rail.expandedWidth`, clamped to 160-480px so no value can hide the
+rail or the page) as a plain, interruptible CSS transition;
 hover intent (`aequera.hover.openDelayMs` / `closeDelayMs`; a widened rail
 the pointer is not on may come to lie under it while it rests, e.g. widened
 by the address bar, and the pointer hovers it only once it moves, presses,
@@ -116,6 +117,9 @@ place.
 The rail is on the frame material with the top bar (Firefox's legacy sidebar
 color is removed): like the toolbox, it paints nothing, so collapsed, widened,
 and the top bar are one material whatever the frame is (see Frame material).
+That holds where the system draws the title bar too: Firefox would paint the
+top bar as a toolbar there, `aequera-shell.css` keeps it on the frame (not
+under a theme, which brings its own toolbar colors).
 Its state
 is split: the target (`aequera-rail-expanded`) drives width, page clip, and
 drawer edge at once; the content (`aequera-rail-content-expanded` +
@@ -252,7 +256,8 @@ Firefox-native. Test: `tests/browser/browser_aequera_essentials.js`.
 
 Tests: `tests/browser/browser_aequera_rail.js` (hosting, widen without
 reflow + hit-testable, linger/re-entry, interrupt without jump, address-bar
-and context-menu holds, pinned, revamp hand-back).
+and context-menu holds, pinned, revamp hand-back, width clamp, reduced motion
+turned on while running).
 
 ### Locked prefs
 

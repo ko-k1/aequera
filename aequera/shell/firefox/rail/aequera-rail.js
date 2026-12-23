@@ -51,6 +51,10 @@ var AequeraRail = (() => {
     positionStart: "sidebar.position_start",
   };
   const ROOT = document.documentElement;
+  // A width outside this range is a rail that is not there (0) or a page
+  // that is not (thousands of px): it is clamped, never applied.
+  const MIN_EXPANDED_WIDTH = 160;
+  const MAX_EXPANDED_WIDTH = 480;
 
   const rail = {
     container: null,
@@ -74,10 +78,26 @@ var AequeraRail = (() => {
       return Services.prefs.getBoolPref(PREFS.pinned, false);
     },
 
+    /** The configured expanded width, within the usable range (px). */
+    get expandedWidth() {
+      const width = Services.prefs.getIntPref(PREFS.expandedWidth, 220);
+      return Math.min(MAX_EXPANDED_WIDTH, Math.max(MIN_EXPANDED_WIDTH, width));
+    },
+
+    /** Forget popups that closed without popuphidden (removed while open). */
+    pruneOpenPopups() {
+      for (const popup of this.openPopups) {
+        if (!popup.isConnected || popup.state == "closed") {
+          this.openPopups.delete(popup);
+        }
+      }
+    },
+
     wantsExpanded() {
       if (!this.active) {
         return false;
       }
+      this.pruneOpenPopups();
       // A row being dragged holds the rail open, even while the pointer
       // is outside it (tear-off): coming back must find the same rows.
       if (this.pinned || this.hover.hovered || this.openPopups.size || window.AequeraTabs?._drag) {
@@ -141,10 +161,7 @@ var AequeraRail = (() => {
         "aequera-rail-end",
         active && !Services.prefs.getBoolPref(PREFS.positionStart, true)
       );
-      ROOT.style.setProperty(
-        "--aequera-rail-expanded-width",
-        `${Services.prefs.getIntPref(PREFS.expandedWidth, 220)}px`
-      );
+      ROOT.style.setProperty("--aequera-rail-expanded-width", `${this.expandedWidth}px`);
       if (!active) {
         this.hover.reset();
         this.openPopups.clear();

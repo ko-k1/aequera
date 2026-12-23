@@ -33,6 +33,7 @@ pref("aequera.hover.openDelayMs", 40);
 pref("aequera.hover.closeDelayMs", 150);
 // Expanded rail width: tokens.toml [chrome] panel. The collapsed width is
 // Firefox's own --tab-collapsed-width, so UI density keeps tabs square.
+// Clamped to 160-480 (rail/aequera-rail.js).
 pref("aequera.rail.expandedWidth", 220);
 // Pinned (static rail): stay expanded and take layout space (prototype green
 // light). Settings > Tabs and browsing > Browser layout > Keep the tab rail
