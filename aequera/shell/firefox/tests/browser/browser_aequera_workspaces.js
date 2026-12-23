@@ -675,3 +675,63 @@ add_task(async function test_the_only_workspace_never_closes() {
   ok(tab.isConnected, "with its tab");
   await resetWorkspaces();
 });
+
+add_task(async function test_many_workspaces_leave_the_tabs_their_room() {
+  await resetWorkspaces();
+  const box = node => node.getBoundingClientRect();
+  const dock = document.getElementById("aequera-workspace-dock");
+  const list = document.getElementById("aequera-workspace-list");
+  for (let i = 0; i < 4; i++) {
+    ws().state = AequeraWorkspaceModel.createWorkspace(ws().state, `Space ${i}`).state;
+  }
+  ws().save();
+  ws().render();
+  is(list.scrollHeight, list.clientHeight, "five workspaces fit without scrolling");
+
+  for (let i = 4; i < 24; i++) {
+    ws().state = AequeraWorkspaceModel.createWorkspace(ws().state, `Space ${i}`).state;
+  }
+  ws().save();
+  ws().render();
+  const add = document.querySelector('#aequera-workspace-dock [data-action="new-workspace"]');
+  Assert.lessOrEqual(box(add).bottom, window.innerHeight, "New workspace stays in the window");
+  Assert.less(box(dock).height, window.innerHeight * 0.45, "the dock stays small");
+  Assert.greater(list.scrollHeight, list.clientHeight, "the workspaces scroll");
+
+  const ids = ws().state.workspaces.map(w => w.id);
+  const shown = id => {
+    const row = box(dockButtonFor(id));
+    return row.top >= box(list).top - 1 && row.bottom <= box(list).bottom + 1;
+  };
+  ws().switchTo(ids.at(-1));
+  await TestUtils.waitForCondition(() => shown(ids.at(-1)), "the active workspace scrolls into view");
+  await TestUtils.waitForCondition(
+    () => list.hasAttribute("fade-start") && !list.hasAttribute("fade-end"),
+    "at the end: only the start fades"
+  );
+  ws().switchTo(ids[0]);
+  await TestUtils.waitForCondition(() => shown(ids[0]), "and back");
+  await resetWorkspaces();
+});
+
+add_task(async function test_dock_by_keyboard() {
+  const [personal, work, play] = await threeWorkspaces();
+  const stops = () => dockButtons().filter(button => button.tabIndex == 0);
+  Assert.deepEqual(stops(), [dockButtonFor(personal)], "one Tab stop: the active workspace");
+  dockButtonFor(personal).focus();
+  EventUtils.synthesizeKey("KEY_ArrowDown");
+  is(document.activeElement, dockButtonFor(work), "Down: the next workspace");
+  is(ws().state.active, personal, "moving focus switches nothing");
+  EventUtils.synthesizeKey("KEY_End");
+  is(document.activeElement, dockButtonFor(play), "End: the last one");
+  EventUtils.synthesizeKey("KEY_ArrowDown");
+  is(document.activeElement, dockButtonFor(play), "the end stays put");
+  EventUtils.synthesizeKey("KEY_Home");
+  is(document.activeElement, dockButtonFor(personal), "Home: the first one");
+  dockButtonFor(work).focus();
+  EventUtils.synthesizeKey("KEY_Enter");
+  is(ws().state.active, work, "Enter switches");
+  Assert.deepEqual(stops(), [dockButtonFor(work)], "and takes the Tab stop along");
+  is(dockButtonFor(work).getAttribute("aria-label"), "Work, 1 tab", "one tab, in the singular");
+  await resetWorkspaces();
+});

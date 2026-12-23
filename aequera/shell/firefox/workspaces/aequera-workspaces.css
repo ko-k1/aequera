@@ -13,7 +13,9 @@
  * widening rail uncovers them while they fade in; on collapse the narrowing
  * rail clips them away first (the content state is only dropped after the
  * width transition, aequera-rail.js), then they fade out.
- * Semantic Firefox tokens only, so themes and high contrast carry through. */
+ * Rows read like the tab rows above them (aequera-tabs.css): the same type
+ * size, name column, and washes. Otherwise semantic Firefox tokens only, so
+ * themes and high contrast carry through. */
 
 /* The dock belongs to the rail. When the rail is inactive (Firefox's revamp
  * launcher, or horizontal tabs), it must not add a row to that sidebar. */
@@ -28,6 +30,7 @@
     var(--aequera-rail-collapsed-width, 42px) / 2 - var(--aequera-dock-inset) - 5px
   );
   display: flex;
+  flex: none;
   flex-direction: column;
   align-items: stretch;
   gap: 2px;
@@ -35,11 +38,46 @@
   border-block-start: 1px solid var(--sidebar-border-color, transparent);
 }
 
+/* The workspaces scroll once there are more than five (prototype #ws-rail),
+ * or sooner in a short window, so a long list never takes the tab list's
+ * room; New workspace stays below, always in reach. Half a sixth row shows
+ * that there is more. */
+#aequera-workspace-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(5.5 * 24px + 5 * 2px, 30vh);
+  overflow: hidden auto;
+  scrollbar-width: none;
+
+  /* Edges fade while rows are cut off past them, as the tab list's do
+   * (aequera-tabs.css registers the fade lengths). */
+  &:is([fade-start], [fade-end]) {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 var(--aequera-fade-start),
+      #000 calc(100% - var(--aequera-fade-end)),
+      transparent
+    );
+  }
+
+  &[fade-start] {
+    --aequera-fade-start: 10px;
+  }
+
+  &[fade-end] {
+    --aequera-fade-end: 10px;
+  }
+}
+
 .aequera-ws {
   appearance: none;
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 24px;
   margin: 0;
   padding-block: 4px;
@@ -49,6 +87,8 @@
   background: transparent;
   color: inherit;
   font: inherit;
+  font-size: 12px;
+  line-height: 16px;
   text-align: start;
   white-space: nowrap;
   overflow: hidden;
@@ -63,7 +103,16 @@
 }
 
 .aequera-ws:hover {
-  background-color: var(--button-background-color-ghost-hover, color-mix(in srgb, currentColor 12%, transparent));
+  background-color: var(--ae-wash-hover);
+}
+
+.aequera-ws[aria-selected="true"] {
+  background-color: var(--ae-wash-selected);
+
+  @media (forced-colors) {
+    background-color: SelectedItem;
+    color: SelectedItemText;
+  }
 }
 
 .aequera-ws:focus-visible {
@@ -102,11 +151,18 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* The tab titles' column: a 10px dot, not a 16px icon, comes before it. */
+  margin-inline-start: 9px;
+}
+
+:root[aequera-rail-end] .aequera-ws-name {
+  margin-inline: 0 9px;
 }
 
 .aequera-ws-count {
   flex: none;
-  font-size: 0.85em;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .aequera-ws-name,

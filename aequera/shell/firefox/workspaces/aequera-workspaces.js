@@ -57,6 +57,13 @@ var AequeraWorkspaces = (() => {
   const controller = {
     state: null,
     dock: null,
+    /** The dock's scrolling list of workspaces; New workspace sits under it. */
+    list: null,
+    /** Scroll-fade observer and the first and last rows it watches. */
+    edges: null,
+    edgeRows: [],
+    /** The active workspace last scrolled into view. */
+    revealed: null,
     /** workspace id -> its dock button, reused across renders. */
     buttons: new Map(),
     newButton: null,
@@ -630,8 +637,12 @@ var AequeraWorkspaces = (() => {
       dock.id = "aequera-workspace-dock";
       // Same slot as the tab list, after it: the dock sits under the tabs.
       dock.slot = "tabstrip";
-      dock.setAttribute("role", "tablist");
-      dock.setAttribute("aria-label", "Workspaces");
+      const list = document.createElementNS(HTML_NS, "div");
+      list.id = "aequera-workspace-list";
+      list.setAttribute("role", "tablist");
+      list.setAttribute("aria-label", "Workspaces");
+      list.setAttribute("aria-orientation", "vertical");
+      list.addEventListener("keydown", event => this.onListKeyDown(event));
       dock.addEventListener("click", event => {
         const button = event.target.closest("button");
         if (button?.dataset.ws) {
@@ -656,9 +667,88 @@ var AequeraWorkspaces = (() => {
       add.title = "New workspace";
       add.querySelector(".aequera-ws-dot").textContent = "+";
       add.querySelector(".aequera-ws-name").textContent = "New workspace";
+      dock.append(list, add);
       main.append(dock);
       this.dock = dock;
+      this.list = list;
       this.newButton = add;
+    },
+
+    /**
+     * Up, Down, Home and End move focus between workspaces: the list is one
+     * Tab stop, however many there are. Enter and Space press the button.
+     */
+    onListKeyDown(event) {
+      const row = event.target.closest("button");
+      if (!row || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const target = {
+        ArrowUp: row.previousElementSibling,
+        ArrowDown: row.nextElementSibling,
+        Home: this.list.firstElementChild,
+        End: this.list.lastElementChild,
+      }[event.key];
+      if (target === undefined) {
+        return;
+      }
+      event.preventDefault();
+      target?.focus({ focusVisible: true });
+    },
+
+    /** Scroll fades: an edge fades while a row is cut off past it. */
+    observeEdges() {
+      const rows = [this.list.firstElementChild, this.list.lastElementChild];
+      if (rows.every((row, i) => row === this.edgeRows[i])) {
+        return;
+      }
+      this.edges ??= new IntersectionObserver(
+        entries => {
+          for (const { target, intersectionRatio } of entries) {
+            const cut = intersectionRatio < 0.99;
+            if (target === this.edgeRows[0]) {
+              this.list.toggleAttribute("fade-start", cut);
+            }
+            if (target === this.edgeRows[1]) {
+              this.list.toggleAttribute("fade-end", cut);
+            }
+          }
+        },
+        { root: this.list, threshold: 0.99 }
+      );
+      this.edges.disconnect();
+      this.edgeRows = rows;
+      for (const row of new Set(rows)) {
+        this.edges.observe(row);
+      }
+    },
+
+    /** Scroll the active workspace's row into view when it changes. */
+    revealActive() {
+      const { active } = this.state;
+      if (active === this.revealed) {
+        return;
+      }
+      this.revealed = active;
+      const list = this.list;
+      window
+        .promiseDocumentFlushed(() => {
+          const row = this.buttons.get(this.state.active);
+          if (!row) {
+            return null;
+          }
+          const above = row.offsetTop - list.scrollTop;
+          const below = above + row.offsetHeight - list.clientHeight;
+          return above < 0 || below > 0 ? list.scrollTop + (above < 0 ? above : below) : null;
+        })
+        .then(top => {
+          if (top !== null) {
+            list.scrollTop = top;
+          }
+        })
+        .catch(() => {
+          // The window closed before the flush.
+        });
     },
 
     /** A dock row: dot, then text spans of the given classes. */
@@ -719,7 +809,8 @@ var AequeraWorkspaces = (() => {
         const button = this.buttonFor(w);
         const count = counts.get(w.id);
         button.setAttribute("aria-selected", String(w.id === this.state.active));
-        button.setAttribute("aria-label", `${w.name}, ${count} tabs`);
+        button.tabIndex = w.id === this.state.active ? 0 : -1;
+        button.setAttribute("aria-label", `${w.name}, ${count} ${count === 1 ? "tab" : "tabs"}`);
         const shortcut = this.digitShortcuts.get(digitForWorkspace(this.state, w.id));
         button.title = shortcut ? `${w.name} (${shortcut.label})` : w.name;
         if (shortcut) {
@@ -731,11 +822,13 @@ var AequeraWorkspaces = (() => {
         setText(button.querySelector(".aequera-ws-count"), String(count));
         return button;
       });
-      [...rows, this.newButton].forEach((node, index) => {
-        if (this.dock.children[index] !== node) {
-          this.dock.insertBefore(node, this.dock.children[index] ?? null);
+      rows.forEach((node, index) => {
+        if (this.list.children[index] !== node) {
+          this.list.insertBefore(node, this.list.children[index] ?? null);
         }
       });
+      this.observeEdges();
+      this.revealActive();
     },
   };
 
