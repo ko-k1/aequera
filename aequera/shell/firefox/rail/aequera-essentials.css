@@ -206,8 +206,8 @@
     & > .tab-stack > .tab-background {
       border: none;
       background: light-dark(
-        color-mix(in oklch, var(--toolbox-textcolor, currentColor) 8%, transparent),
-        color-mix(in oklch, var(--toolbox-textcolor, currentColor) 15%, transparent)
+        color-mix(in oklch, var(--toolbox-text-color, currentColor) 8%, transparent),
+        color-mix(in oklch, var(--toolbox-text-color, currentColor) 15%, transparent)
       );
     }
     &:hover > .tab-stack > .tab-background:not([selected], [multiselected]) {
@@ -221,8 +221,8 @@
   :root[aequera-rail] #tabbrowser-tabs:not([expanded]) > #pinned-tabs-container[orient="vertical"] {
     &::part(items-wrapper) {
       background: light-dark(
-        color-mix(in oklch, var(--toolbox-textcolor, currentColor) 8%, transparent),
-        color-mix(in oklch, var(--toolbox-textcolor, currentColor) 15%, transparent)
+        color-mix(in oklch, var(--toolbox-text-color, currentColor) 8%, transparent),
+        color-mix(in oklch, var(--toolbox-text-color, currentColor) 15%, transparent)
       );
     }
     .tabbrowser-tab > .tab-stack > .tab-background {

@@ -13,6 +13,8 @@
  *   .tab-row): 30px rows (7px + 16px icon + 7px), 6px apart, 9px corners,
  *   hover and selected wash (--ae-wash-*, tokens.toml), 12px/16px titles;
  * - close: a dim "x" glyph, only on hover in the widened rail;
+ * - sound: a speaker button at the row's end while a tab plays, is muted, or
+ *   has blocked media; a badge on its icon in the collapsed rail;
  * - New Tab: the same row with a dim "+" glyph, centered: a 30px square in the
  *   collapsed rail, a full-width row when widened (prototype #newtab-rail);
  *   it closes the list, or sits under it once the rows overflow.
@@ -103,6 +105,7 @@
 }
 
 .aequera-tab {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -122,6 +125,11 @@
 
   &[aria-selected="true"] {
     background-color: var(--ae-wash-selected);
+  }
+
+  &:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: var(--focus-outline-inset, -2px);
   }
 
   @media (forced-colors) {
@@ -194,14 +202,16 @@
   text-align: end;
 }
 
-/* Prototype .x: a 22 x 16 "x" glyph, dim, shown on hover (widened rail). */
+/* Prototype .x: a dim "x" glyph, shown on hover (widened rail). The glyph is
+ * the prototype's; the target is a 22px square, so a near miss in the 30px
+ * row does not select the tab instead. */
 .aequera-tab-close {
   flex: none;
   display: none;
   place-items: center;
   width: 22px;
-  height: 16px;
-  border-radius: 4px;
+  height: 22px;
+  border-radius: 6px;
   font-size: 13px;
   line-height: 1;
   color: var(--text-color-deemphasized);
@@ -214,6 +224,74 @@
     color: inherit;
     background-color: var(--ae-wash-control);
   }
+}
+
+/* Speaker ([sound], aequera-tabs.js updateSound), with Firefox's own tab
+ * glyphs. Widened: a button the size of the close button, at the very end of
+ * the row, so the close button appearing on hover never moves it. */
+.aequera-tab-audio {
+  flex: none;
+  display: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: url("chrome://browser/skin/tabbrowser/tab-audio-playing-small.svg") center / 12px no-repeat;
+  -moz-context-properties: fill;
+  fill: currentColor;
+
+  .aequera-tab[sound] > & {
+    display: block;
+  }
+
+  .aequera-tab[sound="muted"] > & {
+    background-image: url("chrome://browser/skin/tabbrowser/tab-audio-muted-small.svg");
+  }
+
+  .aequera-tab[sound="blocked"] > & {
+    background-image: url("chrome://browser/skin/tabbrowser/tab-audio-blocked-small.svg");
+  }
+
+  &:hover {
+    background-color: var(--ae-wash-control);
+  }
+}
+
+/* Collapsed: no room for a button, so a badge on the icon's lower corner. It
+ * only informs; the pointer widens the rail before it can press anything. */
+:root:not([aequera-rail-content-expanded]) .aequera-tab-audio {
+  position: absolute;
+  inset-block-end: 3px;
+  inset-inline-start: calc(var(--aequera-row-icon-start) + 8px);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background-color: var(--toolbox-background-color);
+  background-size: 10px;
+  color: var(--toolbox-text-color);
+  pointer-events: none;
+}
+
+/* A page in the background waits on its own dialog ([attention]): a dot on
+ * the icon's upper corner, in both rail states. */
+.aequera-tab[attention]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: calc(var(--aequera-row-icon-start) + 12px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--color-accent-primary, AccentColor);
+  pointer-events: none;
+}
+
+/* Rail at the inline end: both marks follow the mirrored icon. */
+:root[aequera-rail-end]:not([aequera-rail-content-expanded]) .aequera-tab-audio {
+  inset-inline: auto calc(var(--aequera-row-icon-start) + 8px);
+}
+
+:root[aequera-rail-end] .aequera-tab[attention]::after {
+  inset-inline: auto calc(var(--aequera-row-icon-start) + 12px);
 }
 
 /* New Tab (prototype #newtab-rail + .nic): a dim 16px "+" glyph in the icon
@@ -267,7 +345,6 @@
 /* The dragged row passes over its siblings (and the New Tab row), never
  * under them. */
 .aequera-tab[dragging] {
-  position: relative;
   z-index: 1;
 }
 
@@ -336,8 +413,9 @@
   max-width: 220px;
   padding-inline: 7px 12px;
   border-radius: 9px;
-  background-color: var(--toolbar-bgcolor);
-  color: var(--toolbar-color);
+  /* A theme's toolbar color can be translucent: on its frame color. */
+  background: image(var(--toolbar-background-color)) var(--toolbox-background-color);
+  color: var(--toolbar-text-color);
   font-size: 12px;
   white-space: nowrap;
   opacity: 0.92;

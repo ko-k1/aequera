@@ -139,6 +139,26 @@ then faded out, on collapse). Click selects, middle-click and the dim "x"
 context menu for that row (rows carry `.tab`). Hidden tabs (other
 workspaces, extensions) are not listed.
 
+Sound: a tab that plays, is muted, or has blocked media shows a speaker, a
+button that mutes, unmutes, or plays it. It is the last thing in the row, so
+the "x" appearing on hover never moves it from under the pointer; collapsed, it
+is a badge on the icon. A page waiting on its own dialog in the background
+(Firefox's `attention`) puts a dot on its icon.
+
+Keyboard: the selected row, New Tab, the active workspace, and New workspace
+are one Tab stop each, between the top bar and the page; focus in the rail
+widens it.
+
+| Key | On a tab row |
+|---|---|
+| Up / Down, Home / End | Move focus, switching nothing (New Tab follows the last row) |
+| Enter, Space | Select the tab and go to its page |
+| Delete | Close the tab; focus stays in the list |
+
+Pressing a row with the mouse never takes focus. Middle-click or accel-click
+on New Tab opens the tab next to the current one, Shift+click a window, as on
+Firefox's own button.
+
 Drag and drop (each row below was checked with real pointer drags on a
 Wayland compositor, and is covered headless by `browser_aequera_tabs.js`):
 
@@ -202,10 +222,8 @@ a still accent line marks the landing gap.
  the icon scales, in place, so no target moves under the pointer; one update
  per frame from layout offsets, a 90ms ease between pointer reports, off
  under reduced motion and while a tab is dragged.
- Pinned tabs stay Firefox's (the essentials grid). Not yet: keyboard focus
- and arrow-key navigation of the rows (tabs switch with Ctrl+Tab / Ctrl+Page Down
- meanwhile), tab groups (grouped tabs list as plain rows), sound indicators,
- multiselect.
+ Pinned tabs stay Firefox's (the essentials grid). Not yet: tab groups
+ (grouped tabs list as plain rows), multiselect.
 
 ### Essentials
 
