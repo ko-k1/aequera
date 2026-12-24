@@ -52,6 +52,10 @@ each back on); `aequera config validate` fails if one ships otherwise.
 | `browser.discovery.enabled` | `true` | `false` | personalized add-on recommendations |
 | `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons` | `true` | `false` | "recommended extension" suggestions |
 | `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features` | `true` | `false` | "recommended feature" suggestions |
+| `browser.newtabpage.activity-stream.asrouter.providers.cfr` | on, hourly | `"null"` | promotions and surveys in Firefox's in-product messaging (Remote Settings) |
+| `browser.newtabpage.activity-stream.asrouter.providers.message-groups` | on, hourly | `"null"` | how often those are shown |
+| `browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments` | on, hourly | `"null"` | messages from experiments |
+| `browser.newtabpage.activity-stream.asrouter.providers.onboarding` | on, built in | `"null"` | no host: the promotions and prompts Firefox ships |
 
 Without the region lookup, region defaults (search engines offered first,
 for one) follow the locale. The recommendation prefs remove promotional

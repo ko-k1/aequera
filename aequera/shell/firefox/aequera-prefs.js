@@ -207,6 +207,14 @@ pref("extensions.htmlaboutaddons.recommendations.enabled", false);
 pref("browser.discovery.enabled", false);
 pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
 pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
+// No messages in Firefox's in-product messaging (ASRouter), which shows
+// feature promotions, surveys, and "make default" and account prompts: three
+// feeds polled from Remote Settings every hour and one built in. "null" is
+// how Firefox turns a feed off itself (backgroundtasks_browser.js).
+pref("browser.newtabpage.activity-stream.asrouter.providers.cfr", "null");
+pref("browser.newtabpage.activity-stream.asrouter.providers.message-groups", "null");
+pref("browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments", "null");
+pref("browser.newtabpage.activity-stream.asrouter.providers.onboarding", "null");
 
 // Privacy protections: LibreWolf's direction (block tracking by default),
 // softened where its hardening costs everyday use. All are Firefox features

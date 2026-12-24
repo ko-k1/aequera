@@ -62,6 +62,9 @@ FIREFOX_DEFAULTS=(
   --setpref aequera.privacy.trackingProtectionApplied=true
   --setpref privacy.globalprivacycontrol.enabled=false
   --setpref ui.systemUsesDarkTheme=0
+  # In-product messages (ASRouter): the built-in feed Aequera turns off; the
+  # remote ones are off in Firefox's test profile too.
+  --setpref 'browser.newtabpage.activity-stream.asrouter.providers.onboarding={"id":"onboarding","type":"local","localProvider":"OnboardingMessageProvider","enabled":true,"exclude":[]}'
   # Ad Veil: Firefox has no built-in content blocker; its tests must not
   # run behind EasyList.
   --setpref aequera.adveil.enabled=false

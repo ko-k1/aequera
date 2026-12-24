@@ -6,7 +6,8 @@
 // Aequera privacy model and appearance defaults (aequera-prefs.js,
 // privacy/aequera-privacy.js): Enhanced Tracking Protection Strict with
 // Firefox's convenience exceptions, applied once per profile; Global
-// Privacy Control; dark appearance; session restore.
+// Privacy Control; dark appearance; session restore; no telemetry recording;
+// no in-product messages.
 
 const CATEGORY = "browser.contentblocking.category";
 const APPLIED = "aequera.privacy.trackingProtectionApplied";
@@ -48,6 +49,32 @@ add_task(async function test_defaults() {
   is(defaults.getIntPref("ui.systemUsesDarkTheme"), 1, "dark by default");
   is(defaults.getIntPref("browser.startup.page"), 3, "previous session restored");
   ok(!Services.prefs.getBoolPref("privacy.resistFingerprinting"), "resistFingerprinting stays off");
+});
+
+add_task(async function test_telemetry_is_not_recorded() {
+  // Firefox's telemetry service starts out recording: what turns it off is
+  // its own controller, reading Aequera's prefs in each process at startup.
+  // Without the controller (or the prefs), these would be true.
+  ok(!Services.telemetry.canRecordBase, "parent: nothing recorded");
+  ok(!Services.telemetry.canRecordExtended, "parent: no extended probes");
+  await BrowserTestUtils.withNewTab("https://example.com/", browser =>
+    SpecialPowers.spawn(browser, [], () => {
+      ok(!Services.telemetry.canRecordBase, "content: nothing recorded");
+      ok(!Services.telemetry.canRecordExtended, "content: no extended probes");
+    })
+  );
+});
+
+add_task(async function test_no_in_product_messages() {
+  // Every feed Firefox has: one that an update adds fails here.
+  const defaults = Services.prefs.getDefaultBranch("browser.newtabpage.activity-stream.asrouter.providers.");
+  const feeds = defaults.getChildList("");
+  ok(feeds.includes("onboarding"), "the built-in feed is among them");
+  for (const feed of feeds) {
+    is(defaults.getStringPref(feed), "null", `${feed} is off`);
+  }
+  const { ASRouterPreferences } = ChromeUtils.importESModule("resource:///modules/asrouter/ASRouterPreferences.sys.mjs");
+  Assert.deepEqual(ASRouterPreferences.providers, [], "Firefox reads that as no feeds");
 });
 
 add_task(async function test_strict_applied_at_startup() {
