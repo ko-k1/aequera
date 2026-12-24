@@ -13,7 +13,9 @@
  * widening rail uncovers them while they fade in; on collapse the narrowing
  * rail clips them away first (the content state is only dropped after the
  * width transition, aequera-rail.js), then they fade out.
- * Semantic Firefox tokens only, so themes and high contrast carry through. */
+ * Rows read like the tab rows above them (aequera-tabs.css): the same type
+ * size, name column, and washes. Otherwise semantic Firefox tokens only, so
+ * themes and high contrast carry through. */
 
 /* The dock belongs to the rail. When the rail is inactive (Firefox's revamp
  * launcher, or horizontal tabs), it must not add a row to that sidebar. */
@@ -28,6 +30,7 @@
     var(--aequera-rail-collapsed-width, 42px) / 2 - var(--aequera-dock-inset) - 5px
   );
   display: flex;
+  flex: none;
   flex-direction: column;
   align-items: stretch;
   gap: 2px;
@@ -35,12 +38,143 @@
   border-block-start: 1px solid var(--sidebar-border-color, transparent);
 }
 
+/* The workspaces scroll once there are more than five (prototype #ws-rail),
+ * or sooner in a short window, so a long list never takes the tab list's
+ * room; New workspace stays below, always in reach. Half a sixth row shows
+ * that there is more. */
+#aequera-workspace-list {
+  --aequera-ws-row: 24px;
+  /* A row and the gap after it: where row n sits, without measuring. */
+  --aequera-ws-step: calc(var(--aequera-ws-row) + 2px);
+  position: relative;
+  /* The highlight (::before) sits behind the rows, not behind the rail. */
+  isolation: isolate;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(5.5 * 24px + 5 * 2px, 30vh);
+  overflow: hidden auto;
+  /* A focused row stops clear of the 10px edge fade; for the active one see
+   * EDGE_CLEARANCE_PX (aequera-workspaces.js). */
+  scroll-padding-block: 12px;
+  scrollbar-width: none;
+
+  /* Edges fade while rows are cut off past them, as the tab list's do
+   * (aequera-tabs.css registers the fade lengths). */
+  &:is([fade-start], [fade-end]) {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 var(--aequera-fade-start),
+      #000 calc(100% - var(--aequera-fade-end)),
+      transparent
+    );
+  }
+
+  &[fade-start] {
+    --aequera-fade-start: 10px;
+  }
+
+  &[fade-end] {
+    --aequera-fade-end: 10px;
+  }
+}
+
+/* The active workspace, drawn once for the whole list and moved to its row
+ * (--aequera-ws-index, aequera-workspaces.js), so a switch travels from the old
+ * row to the new one:
+ *   ::after: an accent circle over the dot, the same size, in both rail states.
+ *     On the way it stretches toward the new dot and closes up on it;
+ *   ::before: the row's highlight, only while the rail is widened. Collapsed, a
+ *     28px wash around a dot says nothing its color does not. */
+#aequera-workspace-list::before,
+#aequera-workspace-list::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+}
+
+#aequera-workspace-list::before {
+  z-index: -1;
+  inset-inline: 0;
+  height: var(--aequera-ws-row);
+  border-radius: var(--border-radius-medium);
+  background-color: var(--ae-wash-selected);
+  translate: 0 calc(var(--aequera-ws-index, 0) * var(--aequera-ws-step));
+  opacity: 0;
+  transition:
+    translate var(--aequera-motion-duration, 250ms) var(--aequera-motion-easing, ease-in-out),
+    opacity 120ms linear;
+}
+
+:root[aequera-rail-expanded] #aequera-workspace-list::before {
+  opacity: 1;
+}
+
+/* The circle's top and bottom edges, moved on their own: the one ahead arrives
+ * first and the one behind sets off gently and catches up. Registered lengths,
+ * so a switch during a switch continues from where both are. */
+@property --aequera-ws-dot-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --aequera-ws-dot-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+#aequera-workspace-list::after {
+  /* 7px: centered on the row, as its dot is; 17px: 10px further down. */
+  --aequera-ws-dot-top: calc(var(--aequera-ws-index, 0) * var(--aequera-ws-step) + 7px);
+  --aequera-ws-dot-bottom: calc(var(--aequera-ws-index, 0) * var(--aequera-ws-step) + 17px);
+  --aequera-ws-ahead: calc(var(--aequera-motion-duration, 250ms) * 0.6) var(--aequera-motion-easing, ease-in-out);
+  --aequera-ws-behind: var(--aequera-motion-duration, 250ms) var(--ae-ease-smooth);
+  inset-inline-start: var(--aequera-dock-dot-start);
+  width: 10px;
+  /* A strip as tall as the rows, clipped to the circle: its ends stay round
+   * at any length, and moving it lays nothing out. */
+  height: calc(var(--aequera-ws-count, 1) * var(--aequera-ws-step) - 2px);
+  background-color: var(--color-accent-primary, AccentColor);
+  clip-path: inset(var(--aequera-ws-dot-top) 0 calc(100% - var(--aequera-ws-dot-bottom)) round 5px);
+  transition:
+    --aequera-ws-dot-top var(--aequera-ws-behind),
+    --aequera-ws-dot-bottom var(--aequera-ws-ahead);
+}
+
+#aequera-workspace-list[moving="up"]::after {
+  transition:
+    --aequera-ws-dot-top var(--aequera-ws-ahead),
+    --aequera-ws-dot-bottom var(--aequera-ws-behind);
+}
+
+:root[aequera-rail-end] #aequera-workspace-list::after {
+  inset-inline: auto var(--aequera-dock-dot-start);
+}
+
+@media (forced-colors) {
+  #aequera-workspace-list::before,
+  #aequera-workspace-list::after {
+    background-color: SelectedItem;
+  }
+
+  :root[aequera-rail-expanded] #aequera-workspace-list::after {
+    background-color: SelectedItemText;
+  }
+}
+
 .aequera-ws {
   appearance: none;
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  min-height: 24px;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 24px;
   margin: 0;
   padding-block: 4px;
   padding-inline: var(--aequera-dock-dot-start) 7px;
@@ -49,6 +183,8 @@
   background: transparent;
   color: inherit;
   font: inherit;
+  font-size: 12px;
+  line-height: 16px;
   text-align: start;
   white-space: nowrap;
   overflow: hidden;
@@ -62,8 +198,21 @@
   text-align: end;
 }
 
-.aequera-ws:hover {
-  background-color: var(--button-background-color-ghost-hover, color-mix(in srgb, currentColor 12%, transparent));
+:root[aequera-rail-expanded] .aequera-ws {
+  &:hover {
+    background-color: var(--ae-wash-hover);
+  }
+
+  /* Its highlight is the list's ::before. */
+  &[aria-selected="true"]:hover {
+    background-color: transparent;
+  }
+
+  @media (forced-colors) {
+    &[aria-selected="true"] {
+      color: SelectedItemText;
+    }
+  }
 }
 
 .aequera-ws:focus-visible {
@@ -82,11 +231,18 @@
   opacity: 0.45;
   font-size: 12px;
   line-height: 1;
+  transition: opacity 120ms linear;
+
+  .aequera-ws:hover > & {
+    opacity: 0.8;
+  }
 }
 
+/* Covered by the accent circle: gone once that has arrived, or its gray shows
+ * through the circle's soft edge and makes it look angular. */
 .aequera-ws[aria-selected="true"] .aequera-ws-dot {
-  opacity: 1;
-  background-color: var(--color-accent-primary, AccentColor);
+  opacity: 0;
+  transition: opacity 0s var(--aequera-motion-duration, 250ms);
 }
 
 /* "+" reads as a glyph, not a filled dot. */
@@ -102,11 +258,18 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* The tab titles' column: a 10px dot, not a 16px icon, comes before it. */
+  margin-inline-start: 9px;
+}
+
+:root[aequera-rail-end] .aequera-ws-name {
+  margin-inline: 0 9px;
 }
 
 .aequera-ws-count {
   flex: none;
-  font-size: 0.85em;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .aequera-ws-name,
@@ -127,7 +290,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .aequera-ws-name,
-  .aequera-ws-count {
+  .aequera-ws-count,
+  .aequera-ws-dot,
+  #aequera-workspace-list::before,
+  #aequera-workspace-list::after {
     transition: none !important;
   }
 }

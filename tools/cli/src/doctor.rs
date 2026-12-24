@@ -184,7 +184,7 @@ pub fn run(json: bool) -> ExitCode {
                     // lacks the new commit and the worktree sits on the old
                     // base, which `aequera patch apply` refuses.
                     let sha = &l.upstream.revision.git;
-                    let checkout = root.join("upstream/firefox");
+                    let checkout = root.join(crate::upstream::CHECKOUT_RELATIVE);
                     checks.push(if lock::substantive_present(&checkout) {
                         checkout_lock_check(checkout_has_commit(&checkout, sha), sha)
                     } else {

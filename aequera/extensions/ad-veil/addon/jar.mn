@@ -4,6 +4,7 @@
 
 browser.jar:
     builtin-addons/adveil/manifest.json         (manifest.json)
+    builtin-addons/adveil/site.js               (site.js)
     builtin-addons/adveil/model.js              (model.js)
     builtin-addons/adveil/engine.js             (engine.js)
     builtin-addons/adveil/vault.js              (vault.js)

@@ -18,7 +18,7 @@ pref-gated browser patches. No telemetry, no network.
 | `aequera-main.js` | The window scripts, in load order, each loaded past the startup cache |
 | `aequera-frame.js` | `AequeraFrame`: publishes motion tokens and the frame material from prefs, owns the page's top inset |
 | `platform/` | What differs per OS, one directory each (`windows/`, `macos/`, `linux/`); a build packages only its own (below) |
-| `aequera-hover.js` | `AequeraHover`: hover tracking shared by the rail and the bookmarks drawer (hover delays; an open surface coming to lie under a resting pointer is hovered only once the pointer moves, presses, or scrolls) |
+| `aequera-hover.js` | `AequeraHover`: what holds the rail and the bookmarks drawer open: hover (an open surface coming to lie under a resting pointer is hovered only once the pointer moves, presses, or scrolls), focus, popups opened from them, and the delays they share |
 | `fullscreen/` | `AequeraFullscreen`: popups open whole in Wayland fullscreen |
 | `rail/` | The tab rail |
 | `workspaces/` | Workspaces + dock, sort tabs by site |
@@ -88,7 +88,8 @@ sidebar revamp. `patches/browser/aequera-rail` makes that possible:
 Aequera shows `#sidebar-container` as the rail and owns what the launcher did:
 width (collapsed = Firefox's `--tab-collapsed-width`, set to the 42px token
 rail: 30px token tabs + 2 x 6px inset; expanded =
-`aequera.rail.expandedWidth`) as a plain, interruptible CSS transition;
+`aequera.rail.expandedWidth`, clamped to 160-480px so no value can hide the
+rail or the page) as a plain, interruptible CSS transition;
 hover intent (`aequera.hover.openDelayMs` / `closeDelayMs`; a widened rail
 the pointer is not on may come to lie under it while it rests, e.g. widened
 by the address bar, and the pointer hovers it only once it moves, presses,
@@ -116,6 +117,9 @@ place.
 The rail is on the frame material with the top bar (Firefox's legacy sidebar
 color is removed): like the toolbox, it paints nothing, so collapsed, widened,
 and the top bar are one material whatever the frame is (see Frame material).
+That holds where the system draws the title bar too: Firefox would paint the
+top bar as a toolbar there, `aequera-shell.css` keeps it on the frame (not
+under a theme, which brings its own toolbar colors).
 Its state
 is split: the target (`aequera-rail-expanded`) drives width, page clip, and
 drawer edge at once; the content (`aequera-rail-content-expanded` +
@@ -138,6 +142,26 @@ then faded out, on collapse). Click selects, middle-click and the dim "x"
 (on hover, widened rail only) close, right-click opens Firefox's own tab
 context menu for that row (rows carry `.tab`). Hidden tabs (other
 workspaces, extensions) are not listed.
+
+Sound: a tab that plays, is muted, or has blocked media shows a speaker, a
+button that mutes, unmutes, or plays it. It is the last thing in the row, so
+the "x" appearing on hover never moves it from under the pointer; collapsed, it
+is a badge on the icon. A page waiting on its own dialog in the background
+(Firefox's `attention`) puts a dot on its icon.
+
+Keyboard: the selected row, New Tab, the active workspace, and New workspace
+are one Tab stop each, between the top bar and the page; focus in the rail
+widens it.
+
+| Key | On a tab row |
+|---|---|
+| Up / Down, Home / End | Move focus, switching nothing (New Tab follows the last row) |
+| Enter, Space | Select the tab and go to its page |
+| Delete | Close the tab; focus stays in the list |
+
+Pressing a row with the mouse never takes focus. Middle-click or accel-click
+on New Tab opens the tab next to the current one, Shift+click a window, as on
+Firefox's own button.
 
 Drag and drop (each row below was checked with real pointer drags on a
 Wayland compositor, and is covered headless by `browser_aequera_tabs.js`):
@@ -202,10 +226,8 @@ a still accent line marks the landing gap.
  the icon scales, in place, so no target moves under the pointer; one update
  per frame from layout offsets, a 90ms ease between pointer reports, off
  under reduced motion and while a tab is dragged.
- Pinned tabs stay Firefox's (the essentials grid). Not yet: keyboard focus
- and arrow-key navigation of the rows (tabs switch with Ctrl+Tab / Ctrl+Page Down
- meanwhile), tab groups (grouped tabs list as plain rows), sound indicators,
- multiselect.
+ Pinned tabs stay Firefox's (the essentials grid). Not yet: tab groups
+ (grouped tabs list as plain rows), multiselect.
 
 ### Essentials
 
@@ -234,7 +256,8 @@ Firefox-native. Test: `tests/browser/browser_aequera_essentials.js`.
 
 Tests: `tests/browser/browser_aequera_rail.js` (hosting, widen without
 reflow + hit-testable, linger/re-entry, interrupt without jump, address-bar
-and context-menu holds, pinned, revamp hand-back).
+and context-menu holds, pinned, revamp hand-back, width clamp, reduced motion
+turned on while running).
 
 ### Locked prefs
 
@@ -373,8 +396,19 @@ the rest are parked with Firefox's native hidden tabs.
 |---|---|
 | `workspace-model.js` | Pure model: state validation/recovery, switch plans, digit shortcuts, close plans. A classic script (the bootstrap loads it uncached) that also exports itself as CommonJS; node tests: `node --test aequera/shell/firefox/workspaces/workspace-model.test.mjs` |
 | `aequera-workspaces.js` | Window controller: applies plans via gBrowser, persists with SessionStore (window value `aequera-workspaces`, tab value `aequera-workspace`), discards parked tabs, renders the dock |
-| `aequera-workspaces.css` | Dock: one layout in both states ("icons never move": each dot stays centered on the collapsed icon column); names and counts are always laid out and fade in/out, revealed by the widening rail and clipped away by the narrowing one |
+| `aequera-workspaces.css` | Dock: one layout in both states ("icons never move": each dot stays centered on the collapsed icon column); names and counts are always laid out and fade in/out, revealed by the widening rail and clipped away by the narrowing one; rows share the tab rows' type size, name column, and washes |
 
+- Past five workspaces (sooner in a short window) the dock's list scrolls,
+  its cut edges fading, and the active workspace is scrolled into view; New
+  workspace stays below it. A long list never takes the tab list's room.
+- In the dock, Up/Down and Home/End move focus between workspaces; Enter or
+  Space switches.
+- The active workspace's dot is an accent circle, the same size as the others.
+  On a switch it stretches toward the new one and closes up on it; a switch
+  during a switch continues from where it is, and reduced motion places it at
+  once. The row highlight travels along but shows only in the widened rail.
+  Both are drawn once by the list from the active row's index
+  (`--aequera-ws-index`), so nothing is measured.
 - Pinned tabs are global (Firefox cannot hide them).
 - Only tabs hidden by workspaces are ever shown again; tabs hidden by
   extensions keep their state (extension privilege boundary).
@@ -461,6 +495,11 @@ per window. The selected tab, pinned and hidden tabs, split-view panes,
 private tabs, media/WebRTC/Picture-in-Picture tabs, pages that ask before
 unload, and tabs marked `undiscardable` stay loaded. Session state is flushed
 first; switching back reloads the page.
+
+`tab-unload.js` (`AequeraTabUnload`) is what this shares with the unloading of
+parked workspace tabs (`aequera.workspaces.unloadAfterMs`): the tabs neither
+may unload, the discard itself, and the delay prefs, where a negative value
+recovers to 10 minutes.
 
 ## Bookmarks drawer (`bookmarks/`)
 
@@ -912,8 +951,8 @@ address bar, tabs, dock, and drawer must be sane.
 - Pinned pills (prototype: drag a tab onto the top bar to pin it).
 - Command surface: `Ctrl+K` focus (Firefox uses it for web search; reclaiming
   it is a separate decision), zero-prefix Aequera rows, localized strings.
-- Workspaces: rename/delete/reorder, move tab to workspace, dot/row morph
-  animation, keyboard switching, localized strings (English literals now).
+- Workspaces: rename/delete/reorder, move tab to workspace, localized
+  strings (English literals now).
 - Rail: resizable expanded width.
 - New tab: add/edit a shortcut and drag to reorder (Firefox's page has both;
   the Aequera page has pin, unpin, and dismiss).

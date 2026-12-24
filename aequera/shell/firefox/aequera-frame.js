@@ -63,6 +63,8 @@ var AequeraFrame = (() => {
     tabbox: null,
     top: 0,
     stopBlurWatch: null,
+    /** MediaQueryList: the OS asks for reduced motion. */
+    reducedMotion: null,
 
     /** Configured easing, or the fallback when it is not a CSS easing. */
     easing() {
@@ -81,12 +83,8 @@ var AequeraFrame = (() => {
       // no motion that blocks direct manipulation): clamp to 0 so CSS
       // transitions become instant when the OS requests it.
       let duration = Math.max(0, Services.prefs.getIntPref(DURATION_PREF, 250));
-      try {
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-          duration = 0;
-        }
-      } catch {
-        // matchMedia unavailable (tests): keep the configured duration.
+      if (this.reducedMotion?.matches) {
+        duration = 0;
       }
       ROOT.style.setProperty("--aequera-motion-duration", `${duration}ms`);
       ROOT.style.setProperty("--aequera-motion-easing", this.easing());
@@ -147,6 +145,10 @@ var AequeraFrame = (() => {
       if (!this.tabbox) {
         console.error("aequera-frame: #tabbrowser-tabbox missing; page clip disabled");
       }
+      // The OS setting can change while the browser runs.
+      const onReducedMotion = () => this.publishMotion();
+      this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      this.reducedMotion.addEventListener("change", onReducedMotion);
       this.publishMotion();
       this.publishMaterial();
       // Where the desktop can start or stop blurring while we run.
@@ -161,6 +163,7 @@ var AequeraFrame = (() => {
           for (const pref of prefs) {
             Services.prefs.removeObserver(pref, this);
           }
+          this.reducedMotion.removeEventListener("change", onReducedMotion);
           this.stopBlurWatch?.();
         },
         { once: true }

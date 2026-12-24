@@ -454,6 +454,22 @@ const NETWORK_PREFS: &[(&str, &str)] = &[
         "browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features",
         "false",
     ),
+    (
+        "browser.newtabpage.activity-stream.asrouter.providers.cfr",
+        "\"null\"",
+    ),
+    (
+        "browser.newtabpage.activity-stream.asrouter.providers.message-groups",
+        "\"null\"",
+    ),
+    (
+        "browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments",
+        "\"null\"",
+    ),
+    (
+        "browser.newtabpage.activity-stream.asrouter.providers.onboarding",
+        "\"null\"",
+    ),
 ];
 
 /// The value of the last `pref("name", value);` line for `name` (a later
@@ -636,6 +652,10 @@ pref("extensions.htmlaboutaddons.recommendations.enabled", false);
 pref("browser.discovery.enabled", false);
 pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
 pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
+pref("browser.newtabpage.activity-stream.asrouter.providers.cfr", "null");
+pref("browser.newtabpage.activity-stream.asrouter.providers.message-groups", "null");
+pref("browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments", "null");
+pref("browser.newtabpage.activity-stream.asrouter.providers.onboarding", "null");
 "#;
 
     #[test]

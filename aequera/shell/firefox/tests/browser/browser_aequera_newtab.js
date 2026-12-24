@@ -390,6 +390,23 @@ add_task(async function test_dismiss_removes_the_shortcut() {
   await refreshShortcuts();
 });
 
+add_task(async function test_dismissing_the_last_shortcut_keeps_focus() {
+  const tab = await openNewTab();
+  const browser = tab.linkedBrowser;
+  const urls = await SpecialPowers.spawn(browser, [], () =>
+    [...content.document.querySelectorAll(".tile-link")].map(link => link.href)
+  );
+  const last = urls.at(-1);
+  await openMenuFor(browser, last);
+  await chooseMenuItem(browser, "dismiss");
+  await shortcuts(browser, r => !r.some(s => s.href == last));
+  const focused = await SpecialPowers.spawn(browser, [], () => content.document.activeElement.href);
+  is(focused, urls.at(-2), "focus moves to the shortcut before it, not off the page");
+  BrowserTestUtils.removeTab(tab);
+  NewTabUtils.blockedLinks.unblock({ url: last });
+  await refreshShortcuts();
+});
+
 add_task(async function test_pref_off_restores_firefox_page() {
   await SpecialPowers.pushPrefEnv({ set: [["aequera.newtab.enabled", false]] });
   const tab = await BrowserTestUtils.openNewForegroundTab(gBrowser, "about:newtab", true);

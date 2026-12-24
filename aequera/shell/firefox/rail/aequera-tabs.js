@@ -14,6 +14,9 @@
 // revealed by the widening and fades in (aequera-tabs.css). Firefox's tab
 // elements stay the source of truth (gBrowser); the rows are a view of them:
 //   - click selects; middle-click and the close button close;
+//   - the speaker button mutes, unmutes, or plays blocked media ([sound]);
+//   - keyboard: the selected row is a Tab stop, Up/Down/Home/End move between
+//     rows, Enter or Space selects, Delete closes (onKeyDown);
 //   - the selected row is scrolled into view, however the tab was selected
 //     (keyboard, command surface, a new tab, a restored session);
 //   - right-click opens Firefox's own tab context menu for that tab (rows
@@ -87,6 +90,21 @@ var AequeraTabs = (() => {
   }
   const STRUCTURE_EVENTS = ["TabOpen", "TabClose", "TabMove", "TabPinned", "TabUnpinned", "TabShow", "TabHide"];
   const ROW_EVENTS = ["TabSelect", "TabAttrModified"];
+  /** What a row's speaker button does, by the row's [sound] state. */
+  const SOUND_ACTIONS = {
+    blocked: "Play blocked media",
+    muted: "Unmute tab",
+    playing: "Mute tab",
+  };
+  function soundOf(tab) {
+    if (tab.hasAttribute("activemedia-blocked")) {
+      return "blocked";
+    }
+    if (tab.hasAttribute("muted")) {
+      return "muted";
+    }
+    return tab.hasAttribute("soundplaying") ? "playing" : "";
+  }
 
   const list = {
     element: null,
@@ -114,7 +132,8 @@ var AequeraTabs = (() => {
     _foreign: null,
     _ghost: null,
     _settleTimer: 0,
-    _revealPending: false,
+    /** The row to scroll into view at the next flush; null: none pending. */
+    _reveal: null,
     /** Depth of batch() calls; structure renders wait while above 0. */
     _batch: 0,
     /** Drag sessions whose drop this list took (see onDragOver). */
@@ -129,20 +148,26 @@ var AequeraTabs = (() => {
       const row = document.createElementNS(HTML_NS, "div");
       row.className = "aequera-tab";
       row.setAttribute("role", "tab");
+      row.tabIndex = -1;
       row.draggable = true;
       const icon = document.createElementNS(HTML_NS, "img");
       icon.className = "aequera-tab-icon";
       icon.alt = "";
       const title = document.createElementNS(HTML_NS, "span");
       title.className = "aequera-tab-title";
+      const audio = document.createElementNS(HTML_NS, "span");
+      audio.className = "aequera-tab-audio";
+      audio.setAttribute("role", "button");
       const close = document.createElementNS(HTML_NS, "span");
       close.className = "aequera-tab-close";
       close.setAttribute("role", "button");
       close.setAttribute("aria-label", "Close tab");
       close.textContent = "×";
-      row.append(icon, title, close);
+      // The speaker is last: the close button appears on hover, and must not
+      // push it from under a pointer that is about to press it.
+      row.append(icon, title, close, audio);
       // TabContextMenu resolves its target from triggerNode.tab.
-      for (const node of [row, icon, title, close]) {
+      for (const node of [row, icon, title, close, audio]) {
         node.tab = tab;
       }
       this.rows.set(tab, row);
@@ -164,10 +189,30 @@ var AequeraTabs = (() => {
         row.title = label;
         row.querySelector(".aequera-tab-title").textContent = label;
       }
+      // One Tab stop for the whole list: the selected row.
+      const tabIndex = tab.selected ? 0 : -1;
+      if (row.tabIndex != tabIndex) {
+        row.tabIndex = tabIndex;
+      }
       row.toggleAttribute("busy", tab.hasAttribute("busy"));
-      row.toggleAttribute("soundplaying", tab.hasAttribute("soundplaying"));
-      row.toggleAttribute("muted", tab.hasAttribute("muted"));
+      // A background page waiting on a dialog of its own.
+      row.toggleAttribute("attention", tab.hasAttribute("attention"));
+      this.updateSound(row, soundOf(tab));
       this.updateIcon(row, tab);
+    },
+
+    updateSound(row, sound) {
+      if ((row.getAttribute("sound") ?? "") == sound) {
+        return;
+      }
+      const audio = row.querySelector(".aequera-tab-audio");
+      if (sound) {
+        row.setAttribute("sound", sound);
+        audio.setAttribute("aria-label", SOUND_ACTIONS[sound]);
+        audio.title = SOUND_ACTIONS[sound];
+      } else {
+        row.removeAttribute("sound");
+      }
     },
 
     updateIcon(row, tab) {
@@ -178,22 +223,30 @@ var AequeraTabs = (() => {
       }
     },
 
-    /**
-     * Scroll the list so the selected row is fully shown (native tab-strip
-     * parity: ensureElementIsVisible). Measures after the next natural flush
-     * instead of forcing a reflow on the switch, then scrolls only the list
-     * (never the rail, which must not move). Several switches in one frame
-     * collapse into one scroll to the last selection.
-     */
+    /** Bring the selected row into view (native tab-strip parity). */
     revealSelected() {
-      if (!this.element || this._revealPending) {
+      this.reveal(() => this.rows.get(gBrowser.selectedTab));
+    },
+
+    /**
+     * Scroll the list so the row `find()` returns is fully shown. Measures after the next natural flush
+     * instead of forcing a reflow on the switch, then scrolls only the list
+     * (never the rail, which must not move). Several calls in one frame
+     * collapse into one scroll to the last row asked for.
+     */
+    reveal(find) {
+      if (!this.element) {
         return;
       }
-      this._revealPending = true;
+      const pending = !!this._reveal;
+      this._reveal = find;
+      if (pending) {
+        return;
+      }
       window
         .promiseDocumentFlushed(() => {
-          const row = this.rows.get(gBrowser.selectedTab);
-          if (!row?.isConnected || this._drag) {
+          const row = this._reveal();
+          if (!row || row.parentNode !== this.element || this._drag) {
             return null;
           }
           const list = this.element.getBoundingClientRect();
@@ -212,14 +265,14 @@ var AequeraTabs = (() => {
           return null;
         })
         .then(top => {
-          this._revealPending = false;
+          this._reveal = null;
           if (top !== null) {
             this.glideTo(top);
           }
         })
         .catch(() => {
           // The window closed before the flush.
-          this._revealPending = false;
+          this._reveal = null;
         });
     },
 
@@ -710,6 +763,9 @@ var AequeraTabs = (() => {
         case "click":
           this.onClick(event);
           break;
+        case "keydown":
+          this.onKeyDown(event);
+          break;
         case "auxclick":
           if (event.button == 1 && event.target.tab) {
             gBrowser.removeTab(event.target.tab, { animate: true });
@@ -774,20 +830,118 @@ var AequeraTabs = (() => {
 
     onMouseDown(event) {
       const target = event.target;
-      if (event.button != 0 || !target.tab || target.classList.contains("aequera-tab-close")) {
+      const row = target.closest(".aequera-tab");
+      if (row) {
+        // Rows take keyboard focus only: a press must not pull it off the
+        // page (native tab-strip parity). Not preventDefault(), which would
+        // also cancel the drag; the default action runs before the timeout.
+        row.style.MozUserFocus = "none";
+        setTimeout(() => {
+          row.style.MozUserFocus = "";
+        }, 0);
+      }
+      if (event.button != 0 || !target.tab || this.isRowButton(target)) {
         return;
       }
       gBrowser.selectedTab = target.tab;
     },
 
+    /** A button inside a row (close, speaker): pressing it selects nothing. */
+    isRowButton(node) {
+      return node.classList.contains("aequera-tab-close") || node.classList.contains("aequera-tab-audio");
+    },
+
     onClick(event) {
       const target = event.target;
-      if (event.button != 0) {
+      if (event.button != 0 || !target.tab) {
         return;
       }
-      if (target.classList.contains("aequera-tab-close") && target.tab) {
+      if (target.classList.contains("aequera-tab-close")) {
         gBrowser.removeTab(target.tab, { animate: true });
+      } else if (target.classList.contains("aequera-tab-audio")) {
+        if (target.tab.activeMediaBlocked) {
+          target.tab.resumeDelayedMedia();
+        } else {
+          target.tab.toggleMuteAudio();
+        }
       }
+    },
+
+    /** Keys on a focused row (or New Tab, in or under the list). */
+    onKeyDown(event) {
+      const row = event.target;
+      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || !this.isFlowRow(row)) {
+        return;
+      }
+      switch (event.key) {
+        case "ArrowUp":
+          this.focusRow(this.nextRow(row, -1));
+          break;
+        case "ArrowDown":
+          this.focusRow(this.nextRow(row, 1));
+          break;
+        case "Home": {
+          const first = this.element.firstElementChild;
+          this.focusRow(first && !this.isFlowRow(first) ? this.nextRow(first, 1) : first);
+          break;
+        }
+        case "End":
+          this.focusRow(this.nextRow(this.newTabRow, -1));
+          break;
+        case "Enter":
+        case " ":
+          if (row === this.newTabRow) {
+            BrowserCommands.openTab();
+          } else {
+            gBrowser.selectedTab = row.tab;
+            // A switch hands focus to the page (or its address bar) by
+            // itself; choosing the tab already selected does not.
+            if (document.activeElement === row) {
+              gBrowser.selectedBrowser.focus();
+            }
+          }
+          break;
+        case "Delete": {
+          if (!row.tab) {
+            return;
+          }
+          // Stay in the list: closing the selected tab moves focus to the
+          // page of the next one.
+          const below = this.nextRow(row, 1);
+          const next = below?.tab ? below : (this.nextRow(row, -1) ?? this.newTabRow);
+          gBrowser.removeTab(row.tab, { animate: true });
+          this.focusRow(next);
+          break;
+        }
+        default:
+          return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    },
+
+    /** The row above (-1) or below (1) `row`, New Tab included; or null. */
+    nextRow(row, step) {
+      const outside = this.newTabRow.parentNode !== this.element;
+      let node;
+      if (outside && row === this.newTabRow) {
+        node = step < 0 ? this.element.lastElementChild : null;
+      } else {
+        node = step < 0 ? row.previousElementSibling : row.nextElementSibling;
+      }
+      while (node && !this.isFlowRow(node)) {
+        node = step < 0 ? node.previousElementSibling : node.nextElementSibling;
+      }
+      return node ?? (outside && step > 0 && row !== this.newTabRow ? this.newTabRow : null);
+    },
+
+    /** Keyboard focus on `row`; the list glides to it, the rail stays put. */
+    focusRow(row) {
+      if (!row) {
+        return;
+      }
+      row.focus({ focusVisible: true, preventScroll: true });
+      this.reveal(() => row);
     },
 
     onContextMenu(event) {
@@ -822,6 +976,7 @@ var AequeraTabs = (() => {
       newTab.setAttribute("role", "button");
       newTab.setAttribute("aria-label", "New tab");
       newTab.title = "New tab";
+      newTab.tabIndex = 0;
       const plus = document.createElementNS(HTML_NS, "span");
       plus.className = "aequera-tab-icon aequera-newtab-icon";
       plus.setAttribute("aria-hidden", "true");
@@ -829,11 +984,21 @@ var AequeraTabs = (() => {
       newTab.append(plus);
       // Its own listeners: the row also lives outside the list (overflow),
       // where a wheel over it still scrolls the list.
+      // The event says where to open (native New Tab parity): a middle-click
+      // or accel-click opens next to the current tab, shift a window.
       newTab.addEventListener("click", event => {
         if (event.button == 0) {
-          BrowserCommands.openTab();
+          BrowserCommands.openTab({ event });
         }
       });
+      newTab.addEventListener("auxclick", event => {
+        if (event.button == 1) {
+          BrowserCommands.openTab({ event });
+        }
+      });
+      for (const type of ["mousedown", "keydown"]) {
+        newTab.addEventListener(type, this);
+      }
       newTab.addEventListener("wheel", this, { passive: false });
       newTab.addEventListener("mousemove", this);
       newTab.addEventListener("mouseout", this);
@@ -841,7 +1006,7 @@ var AequeraTabs = (() => {
       verticalTabs.after(element);
       this.element = element;
 
-      for (const type of ["mousedown", "click", "auxclick", "contextmenu", "dragstart", "dragover", "drop", "dragleave", "dragend", "overflow", "underflow"]) {
+      for (const type of ["mousedown", "click", "keydown", "auxclick", "contextmenu", "dragstart", "dragover", "drop", "dragleave", "dragend", "overflow", "underflow"]) {
         element.addEventListener(type, this);
       }
       // Not passive: a handled notch replaces the native wheel scroll.

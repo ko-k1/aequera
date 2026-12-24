@@ -1,13 +1,15 @@
-"""Tests for tools/patch/assemble.py's containment validation.
+"""Tests for tools/patch/assemble.py's containment and header validation.
 
     python -m unittest discover -s tests/unit/build
 
 _reject_diff_escape must refuse any diff whose target paths could write
 outside worktree/firefox/ or into the repository's git directory, including
 beyond the first hunk of a file section and through git's C-style path
-quoting, while accepting plain `git diff` output.
+quoting, while accepting plain `git diff` output. header_problems must hold
+every committed patch to the patch rule (docs/engineering/PATCHING.md).
 """
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -182,6 +184,66 @@ class Unquote(unittest.TestCase):
     def test_quoted_traversal_is_refused(self):
         # `\056` is a `.` to git: the validator must decode before checking.
         refuses(self, 'diff --git "a/\\056\\056/evil" "b/\\056\\056/evil"\n')
+
+
+HEADER = """Subject: [PATCH 1/2] browser: a change
+
+Why Firefox source must change:
+  Because.
+What it changes:
+  - browser/foo.js: one line.
+Depends on: none.
+Validation: unit test.
+Upstream risk: low.
+"""
+
+
+class HeaderProblems(unittest.TestCase):
+    def test_accepts_a_complete_header(self):
+        self.assertEqual(assemble.header_problems(HEADER), [])
+
+    def test_a_field_named_in_running_text_is_missing(self):
+        header = HEADER.replace("Validation: unit test.\n", "").replace(
+            "  Because.", "  Because. See Validation: below."
+        )
+        self.assertEqual(
+            assemble.header_problems(header), ["missing patch-rule field 'Validation:'"]
+        )
+
+    def test_a_field_without_a_value_is_empty(self):
+        # The next field's text is not this field's value.
+        for field, value in (
+            ("Depends on:", "Depends on: none."),
+            ("What it changes", "What it changes:\n  - browser/foo.js: one line."),
+        ):
+            header = HEADER.replace(value, value.split(":")[0] + ":")
+            self.assertEqual(
+                assemble.header_problems(header), [f"patch-rule field {field!r} is empty"]
+            )
+
+    def test_the_subject_names_its_layer(self):
+        for subject in ("browser: a change", "[PATCH] a change", "[PATCH] browser:"):
+            header = HEADER.replace("[PATCH 1/2] browser: a change", subject)
+            self.assertEqual(
+                assemble.header_problems(header),
+                ["Subject must be '[PATCH] <layer>: <description>'"],
+                subject,
+            )
+
+    def test_every_committed_patch_follows_the_patch_rule(self):
+        patches = sorted((ROOT / "patches").glob("**/*.patch"))
+        self.assertTrue(patches)
+        for path in patches:
+            header = path.read_text(encoding="utf-8").split("\ndiff --git ", 1)[0]
+            name = path.relative_to(ROOT).as_posix()
+            self.assertEqual(assemble.header_problems(header), [], name)
+
+    def test_the_cli_requires_the_same_fields(self):
+        text = (ROOT / "tools" / "cli" / "src" / "rebase.rs").read_text(encoding="utf-8")
+        block = re.search(r"const REQUIRED_HEADER_FIELDS[^=]*= \[(.*?)\];", text, re.DOTALL)
+        self.assertIsNotNone(block, "rebase.rs has no REQUIRED_HEADER_FIELDS")
+        fields = tuple(re.findall(r'"([^"]+)"', block.group(1)))
+        self.assertEqual(fields, assemble.REQUIRED_HEADER_FIELDS)
 
 
 if __name__ == "__main__":

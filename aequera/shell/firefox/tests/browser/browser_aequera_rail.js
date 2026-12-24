@@ -256,6 +256,9 @@ add_task(async function test_content_collapses_after_the_width_transition() {
 
 add_task(async function test_rail_is_the_same_material_as_the_top_bar() {
   const toolbox = getComputedStyle(gNavToolbox).backgroundColor;
+  // Also where the system draws the title bar (as in this test run): the
+  // toolbar itself paints nothing over the frame.
+  is(getComputedStyle(document.getElementById("nav-bar")).backgroundColor, toolbox, "the top bar is on the frame");
   for (const [label, pinned] of [["collapsed", false], ["expanded", true]]) {
     await SpecialPowers.pushPrefEnv({ set: [["aequera.rail.pinned", pinned]] });
     await TestUtils.waitForCondition(() => isExpanded() == pinned, label);
@@ -360,4 +363,25 @@ add_task(async function test_background_window_releases_the_address_bar_hold() {
   await TestUtils.waitForCondition(isExpanded, "widens again when the window comes back to the front");
   await collapse();
   await SpecialPowers.popPrefEnv();
+});
+
+add_task(async function test_expanded_width_stays_usable() {
+  // A width that would hide the rail or the page is clamped.
+  for (const [value, width] of [[5000, 480], [0, 160], [-50, 160], [300, 300]]) {
+    await SpecialPowers.pushPrefEnv({
+      set: [["aequera.rail.expandedWidth", value], ["aequera.rail.pinned", true]],
+    });
+    await TestUtils.waitForCondition(() => Math.abs(railWidth() - width) < 1, `${value} gives ${width}px`);
+    await SpecialPowers.popPrefEnv();
+  }
+  await TestUtils.waitForCondition(isFullyCollapsed, "collapsed");
+});
+
+add_task(async function test_reduced_motion_follows_the_system_while_running() {
+  const duration = () => ROOT.style.getPropertyValue("--aequera-motion-duration");
+  is(duration(), "100ms", "the configured motion");
+  await SpecialPowers.pushPrefEnv({ set: [["ui.prefersReducedMotion", 1]] });
+  await TestUtils.waitForCondition(() => duration() == "0ms", "reduced motion turned on: instant");
+  await SpecialPowers.popPrefEnv();
+  await TestUtils.waitForCondition(() => duration() == "100ms", "turned off again: back to the configured motion");
 });

@@ -456,6 +456,48 @@ add_task(async function test_context_menu_sort_reuses_a_workspace_and_moves_the_
   await resetWorkspaces();
 });
 
+add_task(async function test_sort_knows_tabs_that_are_still_loading() {
+  await SpecialPowers.pushPrefEnv({ set: [[SORT_OVER_PREF, 1]] });
+  const home = ws().state.active;
+
+  // Restoring: no longer pending, and still about:blank.
+  const org = lazyTabs(["https://example.org/1", "https://example.org/2"]);
+  gBrowser.selectedTab = org[0];
+  ok(!org[0].hasAttribute("pending"), "the selected tab started loading");
+  is(org[0].linkedBrowser.currentURI.spec, "about:blank", "and has no address yet");
+  ws().sortBySite();
+  const orgSite = workspaceNamed("example.org");
+  ok(orgSite && org.every(t => memberOf(t) == orgSite.id), "it moves with its site");
+
+  // Opening: a server that takes the connection and never answers.
+  const server = Cc["@mozilla.org/network/server-socket;1"].createInstance(Ci.nsIServerSocket);
+  server.init(-1, true, -1);
+  const slow = ["a", "b"].map(path =>
+    gBrowser.addTab(`http://127.0.0.1:${server.port}/${path}`, {
+      inBackground: true,
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    })
+  );
+  const typed = gBrowser.addTab("about:blank", {
+    inBackground: true,
+    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+  });
+  typed.linkedBrowser.userTypedValue = `http://127.0.0.1:${server.port}/not-entered`;
+  await TestUtils.waitForCondition(() => slow.every(t => t.hasAttribute("busy")), "both pages are loading");
+  ok(
+    slow.every(t => t.linkedBrowser.currentURI.spec == "about:blank"),
+    "neither has an address yet"
+  );
+  ws().sortBySite();
+  const slowSite = workspaceNamed("127.0.0.1");
+  ok(slowSite && slow.every(t => memberOf(t) == slowSite.id), "they move to their site's workspace");
+  is(memberOf(typed), home, "an address typed but not entered does not count");
+
+  await resetWorkspaces();
+  server.close();
+  await SpecialPowers.popPrefEnv();
+});
+
 add_task(async function test_sort_threshold_pref() {
   await SpecialPowers.pushPrefEnv({ set: [[SORT_OVER_PREF, 0]] });
   lazyTabs([...exampleCom(12), "https://example.org/"]);
@@ -597,7 +639,8 @@ add_task(async function test_middle_click_closes_a_workspace_with_one_tab_at_onc
   ws().switchTo(work);
   const workTab = gBrowser.selectedTab;
   BrowserTestUtils.startLoadingURIString(workTab.linkedBrowser, "data:text/html,<title>Work page</title>");
-  await BrowserTestUtils.browserLoaded(workTab.linkedBrowser);
+  // This page, not the new tab's own first one, which may still be on its way.
+  await BrowserTestUtils.browserLoaded(workTab.linkedBrowser, { wantLoad: url => url.startsWith("data:") });
   // Without a flush, SessionStore may see only the initial about:blank at
   // close and keep the tab only once its final update arrives, which can
   // take longer than the wait below on a loaded machine.
@@ -673,5 +716,171 @@ add_task(async function test_the_only_workspace_never_closes() {
   await TestUtils.waitForTick();
   is(ws().state.workspaces.length, 1, "it stays");
   ok(tab.isConnected, "with its tab");
+  await resetWorkspaces();
+});
+
+add_task(async function test_many_workspaces_leave_the_tabs_their_room() {
+  await resetWorkspaces();
+  const box = node => node.getBoundingClientRect();
+  const dock = document.getElementById("aequera-workspace-dock");
+  const list = document.getElementById("aequera-workspace-list");
+  for (let i = 0; i < 4; i++) {
+    ws().state = AequeraWorkspaceModel.createWorkspace(ws().state, `Space ${i}`).state;
+  }
+  ws().save();
+  ws().render();
+  is(list.scrollHeight, list.clientHeight, "five workspaces fit without scrolling");
+
+  for (let i = 4; i < 24; i++) {
+    ws().state = AequeraWorkspaceModel.createWorkspace(ws().state, `Space ${i}`).state;
+  }
+  ws().save();
+  ws().render();
+  const add = document.querySelector('#aequera-workspace-dock [data-action="new-workspace"]');
+  Assert.lessOrEqual(box(add).bottom, window.innerHeight, "New workspace stays in the window");
+  Assert.less(box(dock).height, window.innerHeight * 0.45, "the dock stays small");
+  Assert.greater(list.scrollHeight, list.clientHeight, "the workspaces scroll");
+
+  const ids = ws().state.workspaces.map(w => w.id);
+  const shown = id => {
+    const row = box(dockButtonFor(id));
+    return row.top >= box(list).top - 1 && row.bottom <= box(list).bottom + 1;
+  };
+  ws().switchTo(ids.at(-1));
+  await TestUtils.waitForCondition(() => shown(ids.at(-1)), "the active workspace scrolls into view");
+  await TestUtils.waitForCondition(
+    () => list.hasAttribute("fade-start") && !list.hasAttribute("fade-end"),
+    "at the end: only the start fades"
+  );
+  ws().switchTo(ids[0]);
+  await TestUtils.waitForCondition(() => shown(ids[0]), "and back");
+  await resetWorkspaces();
+});
+
+add_task(async function test_dock_by_keyboard() {
+  const [personal, work, play] = await threeWorkspaces();
+  const stops = () => dockButtons().filter(button => button.tabIndex == 0);
+  Assert.deepEqual(stops(), [dockButtonFor(personal)], "one Tab stop: the active workspace");
+  dockButtonFor(personal).focus();
+  EventUtils.synthesizeKey("KEY_ArrowDown");
+  is(document.activeElement, dockButtonFor(work), "Down: the next workspace");
+  is(ws().state.active, personal, "moving focus switches nothing");
+  EventUtils.synthesizeKey("KEY_End");
+  is(document.activeElement, dockButtonFor(play), "End: the last one");
+  EventUtils.synthesizeKey("KEY_ArrowDown");
+  is(document.activeElement, dockButtonFor(play), "the end stays put");
+  EventUtils.synthesizeKey("KEY_Home");
+  is(document.activeElement, dockButtonFor(personal), "Home: the first one");
+  dockButtonFor(work).focus();
+  EventUtils.synthesizeKey("KEY_Enter");
+  is(ws().state.active, work, "Enter switches");
+  Assert.deepEqual(stops(), [dockButtonFor(work)], "and takes the Tab stop along");
+  is(dockButtonFor(work).getAttribute("aria-label"), "Work, 1 tab", "one tab, in the singular");
+  await resetWorkspaces();
+});
+
+add_task(async function test_revealed_rows_clear_the_edge_fade() {
+  await resetWorkspaces();
+  for (let i = 2; i < 10; i++) {
+    ws().state = AequeraWorkspaceModel.createWorkspace(ws().state, `Space ${i}`).state;
+  }
+  ws().save();
+  ws().render();
+  const list = document.getElementById("aequera-workspace-list");
+  const ids = ws().state.workspaces.map(w => w.id);
+  const FADE = 10;
+  const clear = id => {
+    const row = dockButtonFor(id).getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    return row.top >= box.top + FADE && row.bottom <= box.bottom - FADE;
+  };
+  // Rows with more of the list past them, in both directions.
+  ws().switchTo(ids[6]);
+  await TestUtils.waitForCondition(() => clear(ids[6]), "the active row, scrolled to going down");
+  ws().switchTo(ids[2]);
+  await TestUtils.waitForCondition(() => clear(ids[2]), "and going up");
+  dockButtonFor(ids[2]).focus();
+  for (let i = 0; i < 4; i++) {
+    EventUtils.synthesizeKey("KEY_ArrowDown");
+  }
+  is(document.activeElement, dockButtonFor(ids[6]), "the arrow keys moved focus");
+  await TestUtils.waitForCondition(() => clear(ids[6]), "the focused row");
+  await resetWorkspaces();
+});
+
+add_task(async function test_active_dot_travels_and_highlight_needs_the_widened_rail() {
+  const ROOT = document.documentElement;
+  const list = document.getElementById("aequera-workspace-list");
+  /** The accent circle's top and bottom edges, in the list. */
+  const edges = () => {
+    const style = getComputedStyle(list, "::after");
+    return ["top", "bottom"].map(edge => parseFloat(style.getPropertyValue(`--aequera-ws-dot-${edge}`)));
+  };
+  const length = () => edges()[1] - edges()[0];
+  const highlight = () => Number(getComputedStyle(list, "::before").opacity);
+  const moving = () => list.getAnimations({ subtree: true }).filter(a => a.effect.pseudoElement == "::after");
+  const restsOn = id => {
+    const row = dockButtonFor(id);
+    const dot = row.querySelector(".aequera-ws-dot").getBoundingClientRect();
+    const top = row.offsetTop + dot.top - row.getBoundingClientRect().top;
+    const [from, to] = edges();
+    return Math.abs(from - top) < 0.5 && Math.abs(to - top - dot.height) < 0.5;
+  };
+  await SpecialPowers.pushPrefEnv({
+    set: [["aequera.motion.durationMs", 1000], ["aequera.rail.pinned", false]],
+  });
+  const [personal, work, play] = await threeWorkspaces();
+  gBrowser.selectedBrowser.focus();
+  EventUtils.synthesizeMouseAtCenter(document.getElementById("tabbrowser-tabbox"), { type: "mousemove" });
+  await TestUtils.waitForCondition(() => !ROOT.hasAttribute("aequera-rail-content-expanded"), "collapsed");
+  await TestUtils.waitForCondition(() => highlight() == 0, "collapsed: no highlight, the dot says it");
+  await TestUtils.waitForCondition(() => !moving().length && restsOn(personal), "on the active row's dot");
+  const { width } = getComputedStyle(dockButtonFor(work).querySelector(".aequera-ws-dot"));
+  const circle = getComputedStyle(list, "::after");
+  is(circle.width, width, "the active circle is as wide as the other dots");
+  is(`${length()}px`, width, "and as tall");
+  ok(circle.clipPath.endsWith(`round ${parseFloat(width) / 2}px)`), `and round: ${circle.clipPath}`);
+
+  const dotOpacity = id => Number(getComputedStyle(dockButtonFor(id).querySelector(".aequera-ws-dot")).opacity);
+  await TestUtils.waitForCondition(() => dotOpacity(personal) == 0, "the gray dot does not show around it");
+
+  ws().switchTo(play);
+  is(moving().length, 2, "a switch moves both edges");
+  Assert.greater(dotOpacity(play), 0, "the next dot stays until the circle gets there");
+  /** The first frame on which the circle is well stretched, as its edges. */
+  const stretched = () =>
+    new Promise(resolve => {
+      const look = () => (length() > 20 ? resolve(edges()) : requestAnimationFrame(look));
+      look();
+    });
+  const down = await stretched();
+  const start = dockButtonFor(personal).offsetTop + 7;
+  Assert.greater(down[1] - (start + 10), down[0] - start, "going down, its bottom edge is ahead");
+  // Back up while it still travels: from where it is, not from either row.
+  const before = edges();
+  ws().switchTo(personal);
+  edges().forEach((edge, i) => Assert.less(Math.abs(edge - before[i]), 12, "a switch during a switch does not jump"));
+  await TestUtils.waitForCondition(() => !moving().length && restsOn(personal), "and lands on the last choice, a circle");
+
+  ws().switchTo(play);
+  await TestUtils.waitForCondition(() => !moving().length && restsOn(play), "down again");
+  ws().switchTo(work);
+  const up = await stretched();
+  const end = dockButtonFor(play).offsetTop + 7;
+  Assert.greater(end - up[0], end + 10 - up[1], "going up, its top edge is ahead");
+  await TestUtils.waitForCondition(() => !moving().length && restsOn(work), "a circle again");
+
+  await SpecialPowers.pushPrefEnv({ set: [["aequera.rail.pinned", true]] });
+  await TestUtils.waitForCondition(() => highlight() == 1, "widened: the row is highlighted");
+  is(getComputedStyle(list, "::before").translate, `0px ${dockButtonFor(work).offsetTop}px`, "the active one");
+  await SpecialPowers.popPrefEnv();
+
+  await SpecialPowers.pushPrefEnv({ set: [["ui.prefersReducedMotion", 1]] });
+  await TestUtils.waitForCondition(() => matchMedia("(prefers-reduced-motion: reduce)").matches, "reduced motion");
+  ws().switchTo(personal);
+  is(moving().length, 0, "reduced motion: no travel");
+  ok(restsOn(personal), "the circle is there at once");
+  await SpecialPowers.popPrefEnv();
+  await SpecialPowers.popPrefEnv();
   await resetWorkspaces();
 });

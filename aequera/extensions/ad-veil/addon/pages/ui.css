@@ -4,26 +4,23 @@
 
 /* Ad Veil's pages (popup, dashboard). Geometry (--ae-rad, gap, ctl, fs, tl) is
  * tokens.css, generated from aequera/design/tokens.toml by `aequera design
- * tokens` and linked before this file; colors are the light/dark canvas the
- * new tab page uses. Feedback is immediate; the one transition (the switch)
- * is off under reduced motion. */
+ * tokens` and linked before this file, and so are the colors: the page
+ * palette Settings and Add-ons use. Only what the palette has no token for is
+ * mixed here. Feedback is immediate; the one transition (the switch) is off
+ * under reduced motion. */
 
 :root {
   color-scheme: light dark;
-  --ae-bg: light-dark(#f9f9fb, #1c1b22);
-  --ae-text: light-dark(#15141a, #fbfbfe);
-  --ae-text-dim: color-mix(in srgb, var(--ae-text) 68%, transparent);
+  --ae-bg: var(--ae-canvas);
   --ae-surface: color-mix(in srgb, var(--ae-text) 6%, transparent);
   --ae-hover: color-mix(in srgb, var(--ae-text) 10%, transparent);
   --ae-active: color-mix(in srgb, var(--ae-text) 15%, transparent);
   --ae-border: color-mix(in srgb, var(--ae-text) 16%, transparent);
-  --ae-accent: light-dark(#0061e0, #00ddff);
-  --ae-on-accent: light-dark(#ffffff, #15141a);
   --ae-danger: light-dark(#c50042, #ff848b);
   --ae-focus: var(--ae-accent);
   /* Data marks (bars): one hue, validated against both surfaces (dataviz
      validate_palette: light #0061e0 on #f3f3f5, dark #0090ed on #2a2930;
-     the dark accent #00ddff is too light for a mark). */
+     the dark accent is too light for a mark). */
   --ae-chart: light-dark(#0061e0, #0090ed);
   --ae-chart-track: color-mix(in srgb, var(--ae-text) 8%, transparent);
   --ae-feedback: 120ms;

@@ -4,9 +4,11 @@
 
 "use strict";
 
-// AequeraHover: whether the pointer is on a hover-held chrome surface (the
-// tab rail, the bookmarks drawer). Loaded into each browser window by
-// aequera-main.js, before the surfaces that use it.
+// AequeraHover: what holds a hover-opened chrome surface (the tab rail, the
+// bookmarks drawer) open: the pointer on it (track), focus (focusHolds), and
+// the popups opened from it (openPopups), with the delays they share. Loaded
+// into each browser window by aequera-main.js, before the surfaces that use
+// it.
 //
 // Hover starts on mouseover and ends on a mouseout whose destination is
 // outside the element (not the slower mouseenter/leave, which Gecko flags in
@@ -33,6 +35,40 @@ var AequeraHover = (() => {
   /** What the pointer does, as opposed to what moves under it. */
   const POINTER_ACTS = ["mousemove", "mousedown", "wheel"];
 
+  const openDelay = () => Services.prefs.getIntPref(OPEN_DELAY_PREF, 40);
+  const closeDelay = () => Services.prefs.getIntPref(CLOSE_DELAY_PREF, 150);
+
+  /** The popups opened from a surface that are still showing. */
+  class OpenPopups {
+    constructor() {
+      this.popups = new Set();
+    }
+
+    add(popup) {
+      this.popups.add(popup);
+    }
+
+    /** Whether `popup` was one of them. */
+    delete(popup) {
+      return this.popups.delete(popup);
+    }
+
+    clear() {
+      this.popups.clear();
+    }
+
+    /** Whether any still shows. A popup removed from the document while open
+     * fires no popuphidden, so those are forgotten here. */
+    any() {
+      for (const popup of this.popups) {
+        if (!popup.isConnected || popup.state == "closed") {
+          this.popups.delete(popup);
+        }
+      }
+      return this.popups.size > 0;
+    }
+  }
+
   class HoverTracker {
     /**
      * @param {Element} element the surface (its subtree counts as on it)
@@ -57,7 +93,7 @@ var AequeraHover = (() => {
       if (!this.hovered) {
         this.hovered = true;
         this.sync();
-        this.settle(Services.prefs.getIntPref(OPEN_DELAY_PREF, 40));
+        this.settle(openDelay());
       }
     }
 
@@ -65,7 +101,7 @@ var AequeraHover = (() => {
     leave() {
       this.hovered = false;
       this.sync();
-      this.settle(Services.prefs.getIntPref(CLOSE_DELAY_PREF, 150));
+      this.settle(closeDelay());
     }
 
     /** Hover read from coordinates (drag events carry no mouseout). */
@@ -144,6 +180,37 @@ var AequeraHover = (() => {
      * `options.ignore`: a part of its subtree that is off the surface. */
     track(element, settle, options) {
       return new HoverTracker(element, settle, options);
+    },
+
+    openPopups() {
+      return new OpenPopups();
+    },
+
+    /**
+     * Whether focus holds a surface open: the address bar's (unless
+     * `addressBar` is false), or keyboard focus (:focus-visible) in `element`
+     * and outside `ignore`; a mouse-clicked button never does. Only in the
+     * active window: a background window keeps its focused element but shows
+     * no caret or focus ring. Lowering a window clears the active window and
+     * then blurs, so focusout re-decides; raising focuses again (focusin).
+     */
+    focusHolds(element, { addressBar = true, ignore = null } = {}) {
+      if (Services.focus.activeWindow !== window) {
+        return false;
+      }
+      if (addressBar && gURLBar.focused) {
+        return true;
+      }
+      const el = document.activeElement;
+      return !!el && element.contains(el) && !ignore?.contains(el) && el.matches(":focus-visible");
+    },
+
+    /** Delays before a surface opens and closes (ms). */
+    get openDelay() {
+      return openDelay();
+    },
+    get closeDelay() {
+      return closeDelay();
     },
   };
 })();

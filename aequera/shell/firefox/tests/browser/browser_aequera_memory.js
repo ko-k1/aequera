@@ -145,5 +145,14 @@ add_task(async function test_invalid_delay_falls_back() {
     await SpecialPowers.pushPrefEnv({ set: [[PREF, 0]] });
     is(win.AequeraMemory.delay, 0, "0 still disables the timer");
     await SpecialPowers.popPrefEnv();
+
+    // Parked workspace tabs read their delay the same way.
+    const parked = "aequera.workspaces.unloadAfterMs";
+    await SpecialPowers.pushPrefEnv({ set: [[parked, -1]] });
+    is(win.AequeraWorkspaces.unloadDelay(), 600_000, "a negative workspace delay falls back too");
+    await SpecialPowers.popPrefEnv();
+    await SpecialPowers.pushPrefEnv({ set: [[parked, 0]] });
+    is(win.AequeraWorkspaces.unloadDelay(), 0, "0 keeps parked tabs loaded");
+    await SpecialPowers.popPrefEnv();
   });
 });

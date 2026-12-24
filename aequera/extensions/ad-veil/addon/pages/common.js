@@ -16,13 +16,8 @@ var VeilPage = (() => {
     return browser.runtime.sendMessage(message);
   }
 
-  function hostOf(url) {
-    try {
-      return new URL(url).hostname.replace(/^www\./, "");
-    } catch {
-      return "";
-    }
-  }
+  // A URL's site as the pages show it; "" when it has none.
+  const hostOf = url => VeilModel.siteOf(url) ?? "";
 
   // Where an ad leads (the advertiser, not the ad click URL).
   const destinationOf = link => VeilModel.destinationOf(link) || link;

@@ -33,6 +33,7 @@ pref("aequera.hover.openDelayMs", 40);
 pref("aequera.hover.closeDelayMs", 150);
 // Expanded rail width: tokens.toml [chrome] panel. The collapsed width is
 // Firefox's own --tab-collapsed-width, so UI density keeps tabs square.
+// Clamped to 160-480 (rail/aequera-rail.js).
 pref("aequera.rail.expandedWidth", 220);
 // Pinned (static rail): stay expanded and take layout space (prototype green
 // light). Settings > Tabs and browsing > Browser layout > Keep the tab rail
@@ -206,6 +207,14 @@ pref("extensions.htmlaboutaddons.recommendations.enabled", false);
 pref("browser.discovery.enabled", false);
 pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
 pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
+// No messages in Firefox's in-product messaging (ASRouter), which shows
+// feature promotions, surveys, and "make default" and account prompts: three
+// feeds polled from Remote Settings every hour and one built in. "null" is
+// how Firefox turns a feed off itself (backgroundtasks_browser.js).
+pref("browser.newtabpage.activity-stream.asrouter.providers.cfr", "null");
+pref("browser.newtabpage.activity-stream.asrouter.providers.message-groups", "null");
+pref("browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments", "null");
+pref("browser.newtabpage.activity-stream.asrouter.providers.onboarding", "null");
 
 // Privacy protections: LibreWolf's direction (block tracking by default),
 // softened where its hardening costs everyday use. All are Firefox features

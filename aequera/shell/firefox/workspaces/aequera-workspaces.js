@@ -30,12 +30,12 @@ var AequeraWorkspaces = (() => {
   const SORT_KEY_ID = "aequera-key-sort-tabs";
   const WARN_CLOSE_PREF = "aequera.workspaces.warnOnClose";
   const UNLOAD_PREF = "aequera.workspaces.unloadAfterMs";
-  // Firefox's own floor for memory-pressure tab unloading. Leaving a
-  // workspace for at least this long is what makes a reload acceptable.
-  const UNLOAD_DEFAULT_MS = 10 * 60 * 1000;
   // A tab whose discard failed (a beforeunload prompt, a dialog) is tried
   // again after this long instead of immediately.
   const UNLOAD_RETRY_MS = 60 * 1000;
+  // The active row stops this far from the list's edges, clear of their 10px
+  // fade (scroll-padding-block in aequera-workspaces.css does it for focus).
+  const EDGE_CLEARANCE_PX = 12;
   // The modifier Firefox's own tab digits leave free on this OS.
   const DIGIT_MODIFIER = AequeraPlatform.workspaceDigitModifier;
 
@@ -57,6 +57,13 @@ var AequeraWorkspaces = (() => {
   const controller = {
     state: null,
     dock: null,
+    /** The dock's scrolling list of workspaces; New workspace sits under it. */
+    list: null,
+    /** Scroll-fade observer and the first and last rows it watches. */
+    edges: null,
+    edgeRows: [],
+    /** The active workspace last scrolled into view. */
+    revealed: null,
     /** workspace id -> its dock button, reused across renders. */
     buttons: new Map(),
     newButton: null,
@@ -166,7 +173,7 @@ var AequeraWorkspaces = (() => {
 
     /** Delay before a parked tab is discarded; 0 keeps every tab loaded. */
     unloadDelay() {
-      return Math.max(0, Services.prefs.getIntPref(UNLOAD_PREF, UNLOAD_DEFAULT_MS));
+      return AequeraTabUnload.delay(UNLOAD_PREF);
     },
 
     /**
@@ -199,35 +206,10 @@ var AequeraWorkspaces = (() => {
       }
     },
 
-    /**
-     * A parked tab may be discarded once its own delay has passed. Anything
-     * a user is watching, listening to, or sharing, or that a page/extension
-     * asked to keep loaded, stays live: the same protections as Firefox's own
-     * TabUnloader.
-     */
+    /** A parked tab may be discarded once its own delay has passed, unless
+     * it is one no unloader touches. */
     canUnload(tab) {
-      if (tab.selected || !this.isParked(tab)) {
-        return false;
-      }
-      if (tab.undiscardable || tab.soundPlaying || tab.pictureinpicture || tab.hasAttribute("pending")) {
-        return false;
-      }
-      const browser = tab.linkedBrowser;
-      if (!browser?.isConnected || !browser.isRemoteBrowser) {
-        return false;
-      }
-      if (browser._sharingState?.webRTC?.sharing) {
-        return false;
-      }
-      try {
-        if (browser.browsingContext?.currentWindowGlobal?.hasActivePeerConnections()) {
-          return false;
-        }
-      } catch {
-        // A browser going away: nothing to discard.
-        return false;
-      }
-      return !(typeof PrivateBrowsingUtils != "undefined" && PrivateBrowsingUtils.isBrowserPrivate(browser));
+      return this.isParked(tab) && AequeraTabUnload.canUnload(tab);
     },
 
     /**
@@ -252,7 +234,7 @@ var AequeraWorkspaces = (() => {
       const now = Date.now();
       let nextAt = Infinity;
       for (const tab of gBrowser.tabs) {
-        if (!this.isParked(tab) || tab.hasAttribute("pending") || !this.canUnload(tab)) {
+        if (!this.canUnload(tab)) {
           // A protected tab is not given a wake-up of its own: the next
           // workspace switch or sort checks it again once its protection is
           // gone. A due tab that failed to discard has a retry time below.
@@ -298,37 +280,19 @@ var AequeraWorkspaces = (() => {
         if (this.unloaded) {
           break;
         }
-        if (!this.isParked(tab) || tab.hasAttribute("pending")) {
+        const wanted = () => this.canUnload(tab) && (!due || isDue(tab));
+        if (!wanted()) {
           continue;
         }
-        if (due && !isDue(tab)) {
-          continue;
-        }
-        if (!this.canUnload(tab)) {
-          continue;
-        }
-        try {
-          await gBrowser.prepareDiscardBrowser(tab);
-        } catch {
-          this.unloadRetryAt.set(tab, Date.now() + UNLOAD_RETRY_MS);
-          continue;
-        }
-        // Flushing is async: the tab may have been selected, closed, or
-        // started playing media since the snapshot.
-        if (!this.canUnload(tab) || (due && !isDue(tab))) {
-          continue;
-        }
-        try {
-          if (gBrowser.discardBrowser(tab)) {
+        switch (await AequeraTabUnload.discard(tab, wanted)) {
+          case "discarded":
             this.parkedSince.delete(tab);
             this.unloadRetryAt.delete(tab);
             unloaded++;
-          } else {
+            break;
+          case "failed":
             this.unloadRetryAt.set(tab, Date.now() + UNLOAD_RETRY_MS);
-          }
-        } catch (error) {
-          this.unloadRetryAt.set(tab, Date.now() + UNLOAD_RETRY_MS);
-          console.error("aequera-workspaces: discarding a parked tab failed", error);
+            break;
         }
       }
       return unloaded;
@@ -432,19 +396,30 @@ var AequeraWorkspaces = (() => {
       }
     },
 
-    sortInfo(tab) {
-      let uri = tab.linkedBrowser?.currentURI;
-      // A tab waiting to be restored shows about:blank until it loads; sort
-      // it by the page it will load.
-      if (tab.hasAttribute("pending") && (!uri || uri.spec === "about:blank")) {
-        try {
-          const { entries, index } = JSON.parse(SessionStore.getTabState(tab));
-          const url = entries?.[(index ?? entries.length) - 1]?.url;
-          if (url) {
-            uri = Services.io.newURI(url);
-          }
-        } catch {}
+    /**
+     * The page a tab shows, or the one it is about to: until a load commits
+     * (as long as a slow server takes), the tab itself says about:blank. A page
+     * being opened is in userTypedValue, which counts only once its load has
+     * started (before that it is text in the address bar); one being restored
+     * is in the session data.
+     */
+    uriOf(tab) {
+      const browser = tab.linkedBrowser;
+      const uri = browser?.currentURI;
+      if (uri && uri.spec !== "about:blank") {
+        return uri;
       }
+      try {
+        const opening = browser.didStartLoadSinceLastUserTyping() && browser.userTypedValue;
+        const { entries, index } = JSON.parse(SessionStore.getTabState(tab));
+        return Services.io.newURI(opening || entries[(index ?? entries.length) - 1].url);
+      } catch {
+        return uri;
+      }
+    },
+
+    sortInfo(tab) {
+      const uri = this.uriOf(tab);
       return {
         key: tab,
         url: uri?.spec ?? "",
@@ -630,8 +605,12 @@ var AequeraWorkspaces = (() => {
       dock.id = "aequera-workspace-dock";
       // Same slot as the tab list, after it: the dock sits under the tabs.
       dock.slot = "tabstrip";
-      dock.setAttribute("role", "tablist");
-      dock.setAttribute("aria-label", "Workspaces");
+      const list = document.createElementNS(HTML_NS, "div");
+      list.id = "aequera-workspace-list";
+      list.setAttribute("role", "tablist");
+      list.setAttribute("aria-label", "Workspaces");
+      list.setAttribute("aria-orientation", "vertical");
+      list.addEventListener("keydown", event => this.onListKeyDown(event));
       dock.addEventListener("click", event => {
         const button = event.target.closest("button");
         if (button?.dataset.ws) {
@@ -656,9 +635,89 @@ var AequeraWorkspaces = (() => {
       add.title = "New workspace";
       add.querySelector(".aequera-ws-dot").textContent = "+";
       add.querySelector(".aequera-ws-name").textContent = "New workspace";
+      dock.append(list, add);
       main.append(dock);
       this.dock = dock;
+      this.list = list;
       this.newButton = add;
+    },
+
+    /**
+     * Up, Down, Home and End move focus between workspaces: the list is one
+     * Tab stop, however many there are. Enter and Space press the button.
+     */
+    onListKeyDown(event) {
+      const row = event.target.closest("button");
+      if (!row || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const target = {
+        ArrowUp: row.previousElementSibling,
+        ArrowDown: row.nextElementSibling,
+        Home: this.list.firstElementChild,
+        End: this.list.lastElementChild,
+      }[event.key];
+      if (target === undefined) {
+        return;
+      }
+      event.preventDefault();
+      target?.focus({ focusVisible: true });
+    },
+
+    /** Scroll fades: an edge fades while a row is cut off past it. */
+    observeEdges() {
+      const rows = [this.list.firstElementChild, this.list.lastElementChild];
+      if (rows.every((row, i) => row === this.edgeRows[i])) {
+        return;
+      }
+      this.edges ??= new IntersectionObserver(
+        entries => {
+          for (const { target, intersectionRatio } of entries) {
+            const cut = intersectionRatio < 0.99;
+            if (target === this.edgeRows[0]) {
+              this.list.toggleAttribute("fade-start", cut);
+            }
+            if (target === this.edgeRows[1]) {
+              this.list.toggleAttribute("fade-end", cut);
+            }
+          }
+        },
+        { root: this.list, threshold: 0.99 }
+      );
+      this.edges.disconnect();
+      this.edgeRows = rows;
+      for (const row of new Set(rows)) {
+        this.edges.observe(row);
+      }
+    },
+
+    /** Scroll the active workspace's row into view when it changes. */
+    revealActive() {
+      const { active } = this.state;
+      if (active === this.revealed) {
+        return;
+      }
+      this.revealed = active;
+      const list = this.list;
+      window
+        .promiseDocumentFlushed(() => {
+          const row = this.buttons.get(this.state.active);
+          if (!row) {
+            return null;
+          }
+          // Past the list's own ends, scrollTop clamps.
+          const above = row.offsetTop - EDGE_CLEARANCE_PX - list.scrollTop;
+          const below = above + row.offsetHeight + 2 * EDGE_CLEARANCE_PX - list.clientHeight;
+          return above < 0 || below > 0 ? list.scrollTop + (above < 0 ? above : below) : null;
+        })
+        .then(top => {
+          if (top !== null) {
+            list.scrollTop = top;
+          }
+        })
+        .catch(() => {
+          // The window closed before the flush.
+        });
     },
 
     /** A dock row: dot, then text spans of the given classes. */
@@ -719,7 +778,8 @@ var AequeraWorkspaces = (() => {
         const button = this.buttonFor(w);
         const count = counts.get(w.id);
         button.setAttribute("aria-selected", String(w.id === this.state.active));
-        button.setAttribute("aria-label", `${w.name}, ${count} tabs`);
+        button.tabIndex = w.id === this.state.active ? 0 : -1;
+        button.setAttribute("aria-label", `${w.name}, ${count} ${count === 1 ? "tab" : "tabs"}`);
         const shortcut = this.digitShortcuts.get(digitForWorkspace(this.state, w.id));
         button.title = shortcut ? `${w.name} (${shortcut.label})` : w.name;
         if (shortcut) {
@@ -731,11 +791,32 @@ var AequeraWorkspaces = (() => {
         setText(button.querySelector(".aequera-ws-count"), String(count));
         return button;
       });
-      [...rows, this.newButton].forEach((node, index) => {
-        if (this.dock.children[index] !== node) {
-          this.dock.insertBefore(node, this.dock.children[index] ?? null);
+      rows.forEach((node, index) => {
+        if (this.list.children[index] !== node) {
+          this.list.insertBefore(node, this.list.children[index] ?? null);
         }
       });
+      this.placeActive();
+      this.observeEdges();
+      this.revealActive();
+    },
+
+    /**
+     * Tell the dock's CSS which row is active: it draws the accent circle and
+     * the highlight there, and they travel when the row changes, the circle
+     * stretching the way it is going (moving="up"|"down"). Rows are uniform,
+     * so an index is all it needs; nothing is measured.
+     */
+    placeActive() {
+      const { workspaces, active } = this.state;
+      const { style } = this.list;
+      const from = Number(style.getPropertyValue("--aequera-ws-index"));
+      const index = workspaces.findIndex(w => w.id === active);
+      if (index !== from) {
+        this.list.setAttribute("moving", index < from ? "up" : "down");
+      }
+      style.setProperty("--aequera-ws-index", index);
+      style.setProperty("--aequera-ws-count", workspaces.length);
     },
   };
 

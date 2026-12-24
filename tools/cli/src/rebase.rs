@@ -114,44 +114,20 @@ pub fn start(root: &Path, lock: &LockFile, candidate: &LockFile) -> Result<Rebas
     let manifest = patch::load_manifest(root, lock)?;
     patch::require_base_matches(&manifest, lock)?;
     let files = series_list(root, &manifest)?;
-    let wt = root.join(CANDIDATE_WORKTREE_RELATIVE);
+    let wt = upstream::worktree_path(root, CANDIDATE_WORKTREE_RELATIVE)?;
     if lock::substantive_present(&wt) {
         return Err(format!(
             "{} exists: continue the rebase (`aequera patch rebase --continue`) or discard it (`--abort`)",
             wt.display()
         ));
     }
-    let repo = checkout_repo(root)?;
-    let sha = &candidate.upstream.revision.git;
-    if upstream::git(&repo, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).is_err() {
-        return Err(format!(
-            "candidate {sha} is not present locally; run `aequera upstream update --to {}`",
-            candidate.upstream.resolved_from.ref_name
-        ));
-    }
-    // A worktree directory deleted by hand stays registered and blocks
-    // `worktree add` on the same path: drop such stale records first.
-    upstream::git(&repo, &["worktree", "prune"])?;
-    std::fs::create_dir_all(&wt).map_err(|e| format!("{}: {e}", wt.display()))?;
-    let marker = wt.join(".gitkeep");
-    if marker.is_file() {
-        std::fs::remove_file(&marker).map_err(|e| format!("{}: {e}", marker.display()))?;
-    }
-    upstream::git(
-        &repo,
-        &[
-            "worktree",
-            "add",
-            "--detach",
-            &wt.display().to_string(),
-            sha,
-        ],
-    )
-    .map_err(|e| format!("git worktree add failed: {e}"))?;
+    let repo = upstream::managed_checkout(root)?;
+    let sha = upstream::require_candidate(&repo, candidate)?;
+    upstream::add_worktree(&repo, &wt, sha)?;
 
     let state = RebaseState {
         base_sha: lock.upstream.revision.git.clone(),
-        candidate_sha: sha.clone(),
+        candidate_sha: sha.to_string(),
         files,
         next: 0,
         pending: None,
@@ -165,7 +141,7 @@ pub fn start(root: &Path, lock: &LockFile, candidate: &LockFile) -> Result<Rebas
 pub fn resume(root: &Path, lock: &LockFile, candidate: &LockFile) -> Result<RebaseReport, String> {
     let manifest = patch::load_manifest(root, lock)?;
     patch::require_base_matches(&manifest, lock)?;
-    let wt = root.join(CANDIDATE_WORKTREE_RELATIVE);
+    let wt = upstream::worktree_path(root, CANDIDATE_WORKTREE_RELATIVE)?;
     let mut state = load_state(root, lock, candidate, &manifest, &wt)?;
     if let Some(result) = state.pending {
         let unmerged = unmerged_paths(&wt)?;
@@ -188,11 +164,11 @@ pub fn resume(root: &Path, lock: &LockFile, candidate: &LockFile) -> Result<Reba
 /// Discard the candidate worktree (and any conflict resolutions in it).
 /// The candidate lock stays staged.
 pub fn abort(root: &Path) -> Result<AbortReport, String> {
-    let wt = root.join(CANDIDATE_WORKTREE_RELATIVE);
+    let wt = upstream::worktree_path(root, CANDIDATE_WORKTREE_RELATIVE)?;
     if !lock::substantive_present(&wt) {
         return Err(format!("no candidate worktree at {}", wt.display()));
     }
-    let repo = checkout_repo(root)?;
+    let repo = upstream::managed_checkout(root)?;
     // `worktree remove` refuses a directory that is not one of this
     // repository's worktrees, so nothing else can be deleted here.
     upstream::git(
@@ -320,7 +296,7 @@ pub fn adopt(
 ) -> Result<AdoptReport, String> {
     let manifest = patch::load_manifest(root, lock)?;
     patch::require_base_matches(&manifest, lock)?;
-    let wt = root.join(CANDIDATE_WORKTREE_RELATIVE);
+    let wt = upstream::worktree_path(root, CANDIDATE_WORKTREE_RELATIVE)?;
     let state = load_state(root, lock, candidate, &manifest, &wt)?;
     if state.pending.is_some() || state.next != state.files.len() {
         return Err(format!(
@@ -341,7 +317,7 @@ pub fn adopt(
     let exported = export(root, &wt, &state)?;
 
     // 2. Prove the exported series rebuilds the candidate tree exactly.
-    let repo = checkout_repo(root)?;
+    let repo = upstream::managed_checkout(root)?;
     let expected = upstream::git(&wt, &["rev-parse", "HEAD^{tree}"])?;
     verify_export(&repo, &state.candidate_sha, &exported, &expected)?;
 
@@ -787,39 +763,12 @@ fn has_conflict_markers(diff: &[u8]) -> bool {
     })
 }
 
-fn checkout_repo(root: &Path) -> Result<PathBuf, String> {
-    let repo = root.join(upstream::CHECKOUT_RELATIVE);
-    if !repo.join(".git").exists() {
-        return Err(format!(
-            "no managed checkout at {}; run `aequera bootstrap` first",
-            repo.display()
-        ));
-    }
-    Ok(repo)
-}
-
 /// Exclusively created temp directory, removed on drop.
 struct ScratchDir(PathBuf);
 
 impl ScratchDir {
     fn create() -> Result<Self, String> {
-        for attempt in 0..100 {
-            let path = std::env::temp_dir().join(format!(
-                "aequera-adopt-{}-{}-{attempt}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_nanos())
-                    .unwrap_or_default(),
-            ));
-            // create_dir fails on an existing path (or planted symlink).
-            match std::fs::create_dir(&path) {
-                Ok(()) => return Ok(Self(path)),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(format!("could not create scratch dir: {e}")),
-            }
-        }
-        Err("could not create unique scratch dir after 100 attempts".into())
+        crate::fsutil::create_unique_temp("adopt", |path| std::fs::create_dir(path)).map(Self)
     }
 }
 
@@ -944,6 +893,38 @@ mod tests {
             base,
             next,
         }
+    }
+
+    #[test]
+    fn rebase_refuses_a_symlinked_candidate_worktree() {
+        let f = fixture(
+            "symlink",
+            &[("0001-c.patch", "c.txt", "c\none\n")],
+            &[("b.txt", "B\n")],
+        );
+        let root = &f.root;
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::create_dir_all(root.join("worktree")).unwrap();
+        if !testutil::dir_symlink(&outside, &root.join(CANDIDATE_WORKTREE_RELATIVE)) {
+            std::fs::remove_dir_all(root).ok();
+            return; // no symlink support (Windows CI without privilege)
+        }
+        let err = start(root, &f.lock, &f.candidate).expect_err("symlink must be refused");
+        assert!(err.contains("behind symlink"), "got: {err}");
+        assert!(
+            std::fs::read_dir(&outside).unwrap().next().is_none(),
+            "nothing is built through the link"
+        );
+        // Nor may the commands that work on an existing candidate follow it.
+        for err in [
+            abort(root).unwrap_err(),
+            resume(root, &f.lock, &f.candidate).unwrap_err(),
+            adopt(root, &f.lock, &f.candidate, true).unwrap_err(),
+        ] {
+            assert!(err.contains("behind symlink"), "got: {err}");
+        }
+        std::fs::remove_dir_all(root).ok();
     }
 
     #[test]

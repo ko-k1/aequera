@@ -11,12 +11,13 @@ step is the integration proof.
 import os
 import platform
 import plistlib
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from bash_host import BASH
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools" / "build" / "macos" / "package.sh"
@@ -24,25 +25,6 @@ DEREFERENCE = ROOT / "tools" / "build" / "macos" / "dereference_bundle.py"
 VERIFY = ROOT / "tools" / "build" / "macos" / "verify_packaged_app.py"
 MOZCONFIG = ROOT / "tools" / "build" / "macos" / "mozconfig"
 WORKFLOW = ROOT / ".github" / "workflows" / "macos.yml"
-
-
-def find_bash():
-    found = shutil.which("bash")
-    if os.name != "nt":
-        return found
-    # On Windows, PATH may name WSL's launcher (System32, WindowsApps) first;
-    # use the bash that ships with Git instead.
-    if found and "system32" not in found.lower() and "windowsapps" not in found.lower():
-        return found
-    git = shutil.which("git")
-    if git:
-        candidate = Path(git).resolve().parents[1] / "bin" / "bash.exe"
-        if candidate.is_file():
-            return str(candidate)
-    return None
-
-
-BASH = find_bash()
 
 
 @unittest.skipUnless(BASH, "needs bash (Git Bash or MozillaBuild on Windows)")

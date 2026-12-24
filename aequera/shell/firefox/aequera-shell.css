@@ -26,6 +26,16 @@
  * sheets above. */
 @import url("chrome://browser/content/aequera/platform/aequera-platform.css");
 
+/* Without a custom title bar (the system draws one, or fullscreen), Firefox
+ * paints the top bar as a toolbar over the frame, and the rail, which paints
+ * nothing, no longer matches it. The top bar and the bookmarks drawer stay on
+ * the frame there too, as they are under a custom title bar. Not with a
+ * theme, whose toolbar color its toolbar text is picked for. */
+:root[aequera-rail]:not([lwtheme]) :is(#nav-bar, #PersonalToolbar):not(.browser-titlebar) {
+  background-color: transparent;
+  color: inherit;
+}
+
 /* The page card yields on two edges, each a plain transition on the shared
  * motion tokens (--aequera-motion-*, set from prefs by aequera-frame.js), so
  * it moves in step with the chrome that grows over it:

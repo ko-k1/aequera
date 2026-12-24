@@ -130,8 +130,10 @@
     // A fresh profile has no shortcuts yet: say so instead of a blank page.
     // Not when the user turned shortcuts off, and not before the state is in.
     empty.hidden = !(state.hydrated && state.enabled && !rows.length);
-    if (focusedIndex !== undefined) {
-      list.querySelector(`[data-index="${focusedIndex}"] .tile-link`)?.focus();
+    if (focusedIndex !== undefined && rows.length) {
+      // Dismissing the last shortcut leaves focus on the one before it.
+      const index = Math.min(focusedIndex, rows.length - 1);
+      list.querySelector(`[data-index="${index}"] .tile-link`).focus();
     }
   }
 

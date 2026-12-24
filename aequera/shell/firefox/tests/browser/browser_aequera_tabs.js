@@ -1141,3 +1141,144 @@ add_task(async function test_icon_never_moves_and_titles_fade_in() {
 
   await collapse();
 });
+
+/** Key `key` pressed on the focused row. */
+const press = (key, modifiers = {}) => EventUtils.synthesizeKey(key, modifiers);
+
+add_task(async function test_rows_by_keyboard() {
+  await collapse();
+  const [first, second, third] = await openTabs(3);
+  await BrowserTestUtils.switchTab(gBrowser, second);
+  is(rowFor(second).tabIndex, 0, "the selected row is the list's Tab stop");
+  is(list().querySelectorAll('[role="tab"][tabindex="0"]').length, 1, "and the only one");
+  is(newTabRow().tabIndex, 0, "New Tab is a Tab stop");
+
+  Services.focus.setFocus(rowFor(second), Services.focus.FLAG_BYKEY);
+  await TestUtils.waitForCondition(() => ROOT.hasAttribute("aequera-rail-content-expanded"), "focus widens the rail");
+  isnot(getComputedStyle(rowFor(second)).outlineStyle, "none", "the focused row shows it");
+
+  press("KEY_ArrowDown");
+  is(document.activeElement, rowFor(third), "Down: the next row");
+  is(gBrowser.selectedTab, second, "moving focus switches nothing");
+  press("KEY_ArrowDown");
+  is(document.activeElement, newTabRow(), "Down from the last row: New Tab");
+  press("KEY_ArrowDown");
+  is(document.activeElement, newTabRow(), "the end stays put");
+  press("KEY_End");
+  is(document.activeElement, rowFor(third), "End: the last tab");
+  press("KEY_ArrowUp");
+  press("KEY_ArrowUp");
+  is(document.activeElement, rowFor(first), "Up twice: two rows up");
+  press("KEY_Home");
+  is(document.activeElement, rowFor(listedTabs()[0]), "Home: the first tab");
+  press("KEY_ArrowUp");
+  is(document.activeElement, rowFor(listedTabs()[0]), "the start stays put");
+
+  // Enter goes to the page, on another tab and on the selected one.
+  rowFor(first).focus({ focusVisible: true });
+  press("KEY_Enter");
+  is(gBrowser.selectedTab, first, "Enter selects");
+  await TestUtils.waitForCondition(() => document.activeElement === first.linkedBrowser, "and focuses the page");
+  is(rowFor(second).tabIndex, -1, "the Tab stop leaves the old row");
+  is(rowFor(first).tabIndex, 0, "for the new one");
+  rowFor(first).focus({ focusVisible: true });
+  press(" ");
+  await TestUtils.waitForCondition(() => document.activeElement === first.linkedBrowser, "Space on the selected tab too");
+
+  // Delete closes and stays in the list, also when it closes the selected tab.
+  rowFor(first).focus({ focusVisible: true });
+  press("KEY_Delete");
+  await TestUtils.waitForCondition(() => !first.isConnected, "Delete closes the tab");
+  is(document.activeElement, rowFor(second), "focus moves to the row below");
+  rowFor(third).focus({ focusVisible: true });
+  press("KEY_Delete");
+  await TestUtils.waitForCondition(() => !third.isConnected, "Delete closes the last tab");
+  is(document.activeElement, rowFor(second), "focus moves to the row above");
+
+  const count = gBrowser.tabs.length;
+  newTabRow().focus({ focusVisible: true });
+  press("KEY_Enter");
+  await TestUtils.waitForCondition(() => gBrowser.tabs.length == count + 1, "Enter on New Tab opens one");
+  gBrowser.removeTab(gBrowser.selectedTab, { animate: false });
+  await collapse();
+});
+
+add_task(async function test_pressing_a_row_takes_no_focus() {
+  const [tab] = await openTabs(1);
+  await BrowserTestUtils.switchTab(gBrowser, tab);
+  const row = rowFor(tab);
+  for (const target of [row, newTabRow()]) {
+    tab.linkedBrowser.focus();
+    EventUtils.synthesizeMouse(target, 15, 15, { type: "mousedown", button: 2 });
+    isnot(document.activeElement, target, "a press does not focus the row");
+    EventUtils.synthesizeMouse(target, 15, 15, { type: "mouseup", button: 2 });
+    await TestUtils.waitForCondition(() => !target.style.MozUserFocus, "the row can take keyboard focus again");
+  }
+  document.getElementById("tabContextMenu").hidePopup();
+  row.focus({ focusVisible: true });
+  is(document.activeElement, row, "by keyboard it does");
+  await collapse();
+});
+
+add_task(async function test_speaker_button() {
+  await collapse();
+  const [tab, other] = await openTabs(2);
+  await BrowserTestUtils.switchTab(gBrowser, other);
+  const row = rowFor(tab);
+  const audio = row.querySelector(".aequera-tab-audio");
+  is(getComputedStyle(audio).display, "none", "a silent tab has none");
+
+  const setAttribute = (name, on) => {
+    tab.toggleAttribute(name, on);
+    gBrowser._tabAttrModified(tab, [name]);
+  };
+  setAttribute("soundplaying", true);
+  is(getComputedStyle(audio).display, "block", "collapsed: a badge");
+  const badge = audio.getBoundingClientRect();
+  const rail = railBox().getBoundingClientRect();
+  ok(badge.left >= rail.left && badge.right <= rail.right, "inside the collapsed rail");
+
+  await SpecialPowers.pushPrefEnv({ set: [["aequera.rail.pinned", true]] });
+  const expandedWidth = Services.prefs.getIntPref("aequera.rail.expandedWidth", 220);
+  await TestUtils.waitForCondition(
+    () => Math.abs(railBox().getBoundingClientRect().width - expandedWidth) < 1,
+    "widened"
+  );
+  is(audio.getAttribute("aria-label"), "Mute tab", "playing: it mutes");
+  const before = audio.getBoundingClientRect().left;
+  EventUtils.synthesizeMouseAtCenter(row, { type: "mousemove" });
+  await TestUtils.waitForCondition(
+    () => getComputedStyle(row.querySelector(".aequera-tab-close")).display != "none",
+    "hovering shows the close button"
+  );
+  is(audio.getBoundingClientRect().left, before, "which does not push the speaker away");
+  EventUtils.synthesizeMouseAtCenter(audio, {});
+  ok(tab.hasAttribute("muted"), "a click mutes the tab");
+  is(gBrowser.selectedTab, other, "without selecting it");
+  is(row.getAttribute("sound"), "muted", "the row says so");
+  is(audio.getAttribute("aria-label"), "Unmute tab", "and offers the way back");
+  EventUtils.synthesizeMouseAtCenter(audio, {});
+  ok(!tab.hasAttribute("muted"), "a second click unmutes");
+  setAttribute("soundplaying", false);
+  is(getComputedStyle(audio).display, "none", "gone with the sound");
+
+  ok(!row.hasAttribute("attention"), "no attention mark");
+  tab.attention = true;
+  ok(row.hasAttribute("attention"), "a background dialog marks the row");
+  tab.attention = false;
+  ok(!row.hasAttribute("attention"), "until it is answered");
+  await SpecialPowers.popPrefEnv();
+  await collapse();
+});
+
+add_task(async function test_middle_click_on_new_tab() {
+  await collapse();
+  // No page to go back to, and no clipboard search (a Linux default).
+  await SpecialPowers.pushPrefEnv({ set: [["middlemouse.paste", false], ["aequera.newtab.single", false]] });
+  const count = gBrowser.tabs.length;
+  EventUtils.synthesizeMouseAtCenter(newTabRow(), { button: 1 });
+  await TestUtils.waitForCondition(() => gBrowser.tabs.length == count + 1, "a middle-click opens a tab");
+  opened.push(gBrowser.tabs.at(-1), gBrowser.selectedTab);
+  await SpecialPowers.popPrefEnv();
+  await collapse();
+});

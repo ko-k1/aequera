@@ -27,7 +27,6 @@
 
 var AequeraMemory = (() => {
   const PREF = "aequera.memory.unloadInactiveAfterMs";
-  const DEFAULT_MS = 10 * 60 * 1000;
   const CHECK_MS = 60 * 1000;
   const MAX_TABS_PER_CHECK = 1;
 
@@ -35,74 +34,22 @@ var AequeraMemory = (() => {
   let running = false;
   let destroyed = false;
 
-  function delay() {
-    try {
-      // A string or boolean set through about:config must not read as 0 and
-      // silently disable the timer.
-      if (Services.prefs.getPrefType(PREF) != Services.prefs.PREF_INT) {
-        return DEFAULT_MS;
-      }
-      const ms = Services.prefs.getIntPref(PREF, DEFAULT_MS);
-      return ms >= 0 ? ms : DEFAULT_MS;
-    } catch {
-      // A malformed user value must not stop the window from loading.
-      return DEFAULT_MS;
-    }
-  }
+  const delay = () => AequeraTabUnload.delay(PREF);
+  const isPrivateWindow = () => PrivateBrowsingUtils.isWindowPrivate(window);
 
-  function isPrivateWindow() {
+  function canUnload(tab, minAge) {
     return (
-      typeof PrivateBrowsingUtils != "undefined" &&
-      PrivateBrowsingUtils.isWindowPrivate(window)
-    );
-  }
-
-  function canUnload(tab, now, minAge) {
-    if (
-      tab.closing ||
-      tab.selected ||
-      tab.pinned ||
+      AequeraTabUnload.canUnload(tab) &&
       // Hidden tabs belong to workspaces or extensions; workspaces have
       // their own unload clock, and extension state is not ours to discard.
-      tab.hidden ||
+      !tab.hidden &&
       // Both panes are on screen; unloading one collapses the view.
-      tab.splitview ||
-      tab.undiscardable ||
-      tab.soundPlaying ||
-      tab.pictureinpicture ||
-      tab.hasAttribute("pending")
-    ) {
-      return false;
-    }
-    const browser = tab.linkedBrowser;
-    if (!browser?.isConnected || !browser.isRemoteBrowser) {
-      return false;
-    }
-    // A page that is still loading may be about to become interactive; let
-    // it settle and catch it on a later pass.
-    if (browser.webProgress?.isLoadingDocument) {
-      return false;
-    }
-    if (browser._sharingState?.webRTC?.sharing) {
-      return false;
-    }
-    try {
-      if (
-        browser.browsingContext?.currentWindowGlobal?.hasActivePeerConnections()
-      ) {
-        return false;
-      }
-    } catch {
-      // A browser going away: nothing to discard.
-      return false;
-    }
-    if (
-      typeof PrivateBrowsingUtils != "undefined" &&
-      PrivateBrowsingUtils.isBrowserPrivate(browser)
-    ) {
-      return false;
-    }
-    return now - tab.lastAccessed >= minAge;
+      !tab.splitview &&
+      // A page that is still loading may be about to become interactive; let
+      // it settle and catch it on a later pass.
+      !tab.linkedBrowser.webProgress?.isLoadingDocument &&
+      Date.now() - tab.lastAccessed >= minAge
+    );
   }
 
   /**
@@ -125,32 +72,14 @@ var AequeraMemory = (() => {
     running = true;
     let unloaded = 0;
     try {
-      const now = Date.now();
       const max = Number.isFinite(limit) ? Math.max(0, limit) : Infinity;
       for (const tab of gBrowser.tabs) {
         if (unloaded >= max) {
           break;
         }
-        if (!canUnload(tab, now, minAge)) {
-          continue;
-        }
-        try {
-          // Flush session state first, so switching back restores the page.
-          await gBrowser.prepareDiscardBrowser(tab);
-        } catch {
-          continue;
-        }
-        // Flushing is async: the tab may be selected, closed, or start
-        // playing media since the snapshot.
-        if (!canUnload(tab, Date.now(), minAge)) {
-          continue;
-        }
-        try {
-          if (gBrowser.discardBrowser(tab)) {
-            unloaded++;
-          }
-        } catch (error) {
-          console.error("aequera-memory: discarding a tab failed", error);
+        const wanted = () => canUnload(tab, minAge);
+        if (wanted() && (await AequeraTabUnload.discard(tab, wanted)) == "discarded") {
+          unloaded++;
         }
       }
     } finally {
