@@ -127,7 +127,7 @@ add_task(async function test_card_is_not_the_top_bar() {
   // Keyboard focus on the card's button (as from Tab) is not focus in the
   // top bar either.
   button.focus({ focusVisible: true });
-  ok(button.matches(":focus-visible"), "the button has keyboard focus");
+  ok(button.buttonEl.matches(":focus-visible"), "the button has keyboard focus");
   await holdsStill("keyboard focus on its button");
   gBrowser.selectedBrowser.focus();
   gBrowser.getNotificationBox().removeNotification(notification, true);

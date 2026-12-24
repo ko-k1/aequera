@@ -19,8 +19,8 @@ manifest_version: 1
 base:
   upstream:
     channel: release
-    version: "159.0.1"
-    revision: "6181e6b5f28a8fbae1d5c3ef6f6626b5a2180213"
+    version: "162.0.2"
+    revision: "240969af5975604545e2a230c17bcb3868808f45"
 
 patches:
   # Hooks that build and load the shell-chrome overlay (4 lines). Rationale,
@@ -70,6 +70,8 @@ patches:
   # in-content sheet of a toolkit URL the shell's jar.mn overrides to its
   # stylesheet (toolkit names no browser file); the stylesheet redefines
   # Firefox's design tokens and is pref-gated (aequera.incontent.enabled).
+  # Second patch: the error pages' two illustrations, at resource:// URLs the
+  # shell's overrides cannot reach.
   - id: in-content
     series: toolkit/in-content
   # Extensions may not recolour the browser (browser.theme.update, e.g. Dark

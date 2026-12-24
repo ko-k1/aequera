@@ -131,8 +131,8 @@ artifact details.
   Run 39892247953 (2026-10-23) passed the headless content-process screenshot
   on arm64 and x86_64 and uploaded a DMG, ZIP, and `SHA256SUMS` for each. The
   shared dev-launcher bundle path in `platform.sh`, the `macos-glass` patch
-  (needs the macOS 26 SDK), an interactive browser run, and a mochitest gate
-  remain unverified on a Mac.
+  (needs the macOS 26 SDK; a compiled Firefox 162 needs 27.2), an
+  interactive browser run, and a mochitest gate remain unverified on a Mac.
 - The launcher is a signed shell script. It starts the browser and runs the
   headless smoke test, but a release should use a native Mach-O launcher so
   Launch Services and TCC see a native main executable.

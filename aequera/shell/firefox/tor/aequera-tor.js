@@ -133,6 +133,7 @@ var AequeraTor = (() => {
       item.id = "context-aequera-openlinktor";
       item.className = "context-menu-open-link";
       item.setAttribute("label", "Open Link in Tor Window");
+      item.setAttribute("accesskey", "r");
       item.addEventListener("command", () => this.open(gContextMenu?.linkURL ?? null));
       anchor.after(item);
       // After nsContextMenu's own popupshowing handler (the menu's

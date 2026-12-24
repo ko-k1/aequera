@@ -34,7 +34,7 @@ Upstream risk: low. String literals in stable desktop-integration code;
   conflicts only if Mozilla restructures D-Bus naming.
 
 diff --git a/toolkit/components/remote/nsDBusRemoteServer.cpp b/toolkit/components/remote/nsDBusRemoteServer.cpp
-index 226b2dc52874..d5a959cc4c8e 100644
+index 740f967a6578..180796b54d57 100644
 --- a/toolkit/components/remote/nsDBusRemoteServer.cpp
 +++ b/toolkit/components/remote/nsDBusRemoteServer.cpp
 @@ -25,7 +25,7 @@ static const char* introspect_template =
@@ -55,7 +55,7 @@ index 226b2dc52874..d5a959cc4c8e 100644
  
    if ((strcmp("OpenURL", aMethodName) != 0) ||
        (strcmp(ourInterfaceName.get(), aInterfaceName) != 0)) {
-@@ -128,7 +128,7 @@ static const GDBusInterfaceVTable gInterfaceVTable = {
+@@ -129,7 +129,7 @@ static const GDBusInterfaceVTable gInterfaceVTable = {
      HandleMethodCall, HandleGetProperty, HandleSetProperty};
  
  void nsDBusRemoteServer::OnBusAcquired(GDBusConnection* aConnection) {
@@ -64,7 +64,7 @@ index 226b2dc52874..d5a959cc4c8e 100644
    if (!g_variant_is_object_path(mPathName.get())) {
      g_warning("nsDBusRemoteServer: object path is not valid");
      return;
-@@ -187,7 +187,7 @@ nsresult nsDBusRemoteServer::Startup(const char* aAppName,
+@@ -170,7 +170,7 @@ nsresult nsDBusRemoteServer::Startup(const char* /*aAppName*/,
    // Don't even try to start without any profile name
    if (!aProfileName || aProfileName[0] == '\0') return NS_ERROR_INVALID_ARG;
  
@@ -73,7 +73,7 @@ index 226b2dc52874..d5a959cc4c8e 100644
    // or so.
    // For DBus service we rather use general application DBus identifier
    // which is shared by all DBus services.
-@@ -199,7 +199,7 @@ nsresult nsDBusRemoteServer::Startup(const char* aAppName,
+@@ -182,7 +182,7 @@ nsresult nsDBusRemoteServer::Startup(const char* /*aAppName*/,
  
    mozilla::XREAppData::SanitizeNameForDBus(profileName);
  
@@ -82,7 +82,7 @@ index 226b2dc52874..d5a959cc4c8e 100644
                            profileName.get());
    if (busName.Length() > DBUS_MAXIMUM_NAME_LENGTH) {
      busName.Truncate(DBUS_MAXIMUM_NAME_LENGTH);
-@@ -207,7 +207,7 @@ nsresult nsDBusRemoteServer::Startup(const char* aAppName,
+@@ -190,7 +190,7 @@ nsresult nsDBusRemoteServer::Startup(const char* /*aAppName*/,
  
    // We don't have a valid busName yet - try to create a default one.
    if (!g_dbus_is_name(busName.get())) {

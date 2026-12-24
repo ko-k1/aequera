@@ -58,7 +58,7 @@ training):
   `AEQUERA_MAKE_FLAGS="-j<N>"` on an idle box): even `-j4` OOMs giant
   unified TUs and the `gkrust` LTO link against resident training jobs. The
   box idles through it if training is paused.
-- Rust: the tree needs >= 1.90.0, but a newer rustc can crash on the
+- Rust: the tree needs >= 1.95.0, but a newer rustc can crash on the
   `gkrust` LTO link (stable hit `0xc0000409`); 1.95.0 is known-good. Point
   `RUSTC`/`CARGO` at it in the build shell (configure-time setting, so
   re-run `./mach configure` after changing it).

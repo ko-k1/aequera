@@ -42,10 +42,10 @@ index b4dbf1989335..83f0934a4aee 100644
  namespace mozilla {
  namespace widget {
 diff --git a/widget/gtk/WidgetUtilsGtk.cpp b/widget/gtk/WidgetUtilsGtk.cpp
-index c1474f74fa68..b59c1a524979 100644
+index fe119c8aa61f..df3664fb711a 100644
 --- a/widget/gtk/WidgetUtilsGtk.cpp
 +++ b/widget/gtk/WidgetUtilsGtk.cpp
-@@ -200,7 +200,9 @@ static void DoRegisterHostApp() {
+@@ -214,7 +214,9 @@ static void DoRegisterHostApp() {
  
    GVariantBuilder builder;
    g_variant_builder_init(&builder, G_VARIANT_TYPE("(sa{sv})"));

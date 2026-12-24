@@ -39,7 +39,7 @@ add_task(async function test_defaults() {
   ok(defaults.getBoolPref("browser.contentblocking.report.hide_vpn_banner"), "no VPN banner");
 });
 
-add_task(async function test_illustrations_are_overridden() {
+add_task(async function test_illustrations_are_replaced() {
   // [Firefox URL, intrinsic width, height]: Aequera's art keeps the size
   // pages that do not size the image rely on.
   for (const [url, width, height] of [
@@ -49,8 +49,8 @@ add_task(async function test_illustrations_are_overridden() {
     ["chrome://global/skin/illustrations/kit-holding-lock.svg", 80, 100],
     ["chrome://global/skin/illustrations/kit-in-circle.svg", 120, 120],
     ["chrome://browser/skin/preferences/fox-ai.svg", 62, 63],
-    ["chrome://global/skin/illustrations/no-connection.svg", 220, 156],
-    ["chrome://global/skin/illustrations/security-error.svg", 162, 159],
+    ["resource://content-accessible/illustrations/no-connection.svg", 220, 156],
+    ["resource://content-accessible/illustrations/security-error.svg", 162, 159],
     ["chrome://global/skin/illustrations/shield-check.svg", 100, 106],
     ["chrome://global/skin/illustrations/shield-alert.svg", 100, 106],
   ]) {
@@ -174,7 +174,7 @@ add_task(async function test_cert_error_card() {
     });
     is(page.background, SURFACE[page.scheme], "the message sits on an Aequera surface card");
     is(page.radius, "12px", "card radius from the shell's radius family");
-    is(page.src, "chrome://global/skin/illustrations/security-error.svg", "Firefox's URL, Aequera's art");
+    is(page.src, "resource://content-accessible/illustrations/security-error.svg", "Firefox's URL, Aequera's art");
   });
 });
 

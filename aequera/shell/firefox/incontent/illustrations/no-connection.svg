@@ -1,7 +1,7 @@
 <!-- This Source Code Form is subject to the terms of the Mozilla Public
    - License, v. 2.0. If a copy of the MPL was not distributed with this
    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
-<!-- Aequera: no connection (overrides chrome://global/skin/illustrations/no-connection.svg).
+<!-- Aequera: no connection (served at resource://content-accessible/illustrations/no-connection.svg).
      Generated layout: the Aequera mark (branding about-logo.svg) on a halo, with a status badge. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="220" height="156" viewBox="0 0 200 200" fill="none">
   <style>

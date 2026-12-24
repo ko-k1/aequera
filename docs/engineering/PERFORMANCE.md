@@ -169,7 +169,7 @@ are not "optimized" back on intuition.
   pending/restore behavior, not one number. The delay is per tab and is not
   restarted by switching other workspaces; tabs sorted into another
   workspace are armed the same way. These numbers predate the 159.0.1
-  update and were not re-measured on 159.0.1.
+  and 162.0.2 updates and were not re-measured on either.
   Tabs hidden by an extension, pinned tabs, private tabs, and
   media/WebRTC/undiscardable tabs are not touched.
 - **Ad Veil does not observe class/id attributes.** A page that rewrote a

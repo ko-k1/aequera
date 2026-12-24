@@ -28,7 +28,7 @@ Upstream risk: low. Defines plus two getters in stable desktop-integration
   code.
 
 diff --git a/browser/components/shell/nsGNOMEShellDBusHelper.cpp b/browser/components/shell/nsGNOMEShellDBusHelper.cpp
-index 2c3157fffdc2..e1e3165ee7ed 100644
+index 11ab15db4818..1bf7551c2dc7 100644
 --- a/browser/components/shell/nsGNOMEShellDBusHelper.cpp
 +++ b/browser/components/shell/nsGNOMEShellDBusHelper.cpp
 @@ -13,27 +13,19 @@
