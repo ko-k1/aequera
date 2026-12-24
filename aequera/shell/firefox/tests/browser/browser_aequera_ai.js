@@ -13,6 +13,9 @@ const { AIWindow } = ChromeUtils.importESModule(
 const { GenAI } = ChromeUtils.importESModule(
   "moz-src:///browser/components/genai/GenAI.sys.mjs"
 );
+const { GeneratedWidgetsFeature } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/widgets/GeneratedWidgetsFeature.sys.mjs"
+);
 const { LinkPreview } = ChromeUtils.importESModule(
   "moz-src:///browser/components/genai/LinkPreview.sys.mjs"
 );
@@ -34,6 +37,7 @@ const CONTROLS = [
   "sidebarChatbot",
   "smartWindow",
   "speechRecognition",
+  "generatedWidgets",
 ];
 
 add_task(async function test_blocked_by_default() {
@@ -62,6 +66,7 @@ add_task(async function test_blocked_by_default() {
   ok(TranslationsFeature.isBlocked, "translations blocked");
   ok(PdfJsGuessAltTextFeature.isBlocked, "PDF alt text blocked");
   ok(AIWindow.isBlocked, "Smart Window blocked");
+  ok(GeneratedWidgetsFeature.isBlocked, "generated widgets blocked");
 });
 
 add_task(async function test_chatbot_can_be_made_available() {

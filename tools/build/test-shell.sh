@@ -78,7 +78,7 @@ FIREFOX_DEFAULTS=(
   --setpref dom.ipc.processCount.webIsolated=4
   --setpref dom.ipc.processPrelaunch.fission.number=3
   --setpref aequera.memory.unloadInactiveAfterMs=0
-  # AI features: Firefox 157's defaults (Aequera blocks them by default);
+  # AI features: Firefox 162's defaults (Aequera blocks them by default);
   # the sidebar tests list the chatbot, the tabs pane shows smart tab groups.
   --setpref browser.ai.control.default=available
   --setpref browser.ai.control.translations=default
@@ -88,6 +88,7 @@ FIREFOX_DEFAULTS=(
   --setpref browser.ai.control.sidebarChatbot=default
   --setpref browser.ai.control.smartWindow=default
   --setpref browser.ai.control.speechRecognition=default
+  --setpref browser.ai.control.generatedWidgets=default
   --setpref browser.ml.chat.enabled=true
   --setpref browser.ml.linkPreview.enabled=true
   --setpref browser.tabs.groups.smart.enabled=true

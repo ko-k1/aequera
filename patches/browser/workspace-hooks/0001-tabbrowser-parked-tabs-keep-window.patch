@@ -24,11 +24,11 @@ Validation: aequera/shell/firefox/tests/browser/browser_aequera_workspaces.js
 Upstream risk: low; one condition in #beginRemoveTab plus a private helper.
 
 diff --git a/browser/components/tabbrowser/Tabbrowser.sys.mjs b/browser/components/tabbrowser/Tabbrowser.sys.mjs
-index 430e1137a15f..c1d01e330239 100644
+index 6787ab6028be..17bebd281c8e 100644
 --- a/browser/components/tabbrowser/Tabbrowser.sys.mjs
 +++ b/browser/components/tabbrowser/Tabbrowser.sys.mjs
-@@ -6642,6 +6642,36 @@ export class Tabbrowser {
-     return true;
+@@ -6676,6 +6676,36 @@ export class Tabbrowser {
+     return closed;
    }
  
 +  /**
@@ -64,7 +64,7 @@ index 430e1137a15f..c1d01e330239 100644
    static #hasBeforeUnload(aTab) {
      let browser = aTab.linkedBrowser;
      if (browser.isRemoteBrowser && browser.frameLoader) {
-@@ -6756,7 +6786,8 @@ export class Tabbrowser {
+@@ -6790,7 +6820,8 @@ export class Tabbrowser {
      var newTab = false;
      if (this.#isLastTabInWindow(aTab)) {
        closeWindow =
