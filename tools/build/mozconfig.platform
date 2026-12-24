@@ -10,9 +10,9 @@ Darwin) . "$topsrcdir/../../tools/build/macos/mozconfig" ;;
 Linux) . "$topsrcdir/../../tools/build/linux/mozconfig" ;;
 esac
 
-# Rust toolchain (every host): the tree needs >= 1.90.0, but a newer rustc
+# Rust toolchain (every host): the tree needs >= 1.95.0, but a newer rustc
 # can crash on the gkrust LTO link (on Windows this surfaced as stable
 # hitting 0xc0000409; 1.95.0 is known-good there). If so, point RUSTC/CARGO
-# at an older toolchain in the shell that runs mach (a configure-time
-# setting, so re-run ./mach configure after changing it); the per-OS
-# fragments give the path layout.
+# at 1.95.0 in the shell that runs mach (a configure-time setting, so re-run
+# ./mach configure after changing it); the per-OS fragments give the path
+# layout.

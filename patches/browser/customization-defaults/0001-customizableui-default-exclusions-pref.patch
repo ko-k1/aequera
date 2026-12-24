@@ -8,8 +8,8 @@ Why Firefox source must change:
 
 What it changes:
   - New pref browser.uiCustomization.defaultExclusions: comma-separated
-    widget ids removed from defaultPlacements / verticalTabsDefaultPlacements
-    when an area registers. Empty by default: Firefox's defaults unchanged.
+    widget ids removed from defaultPlacements, verticalTabsDefaultPlacements,
+    and verticalTabsAdditionalPlacements when an area registers. Empty by default: Firefox's defaults unchanged.
   - Excluded widgets stay in the customization palette; users can add them.
   - Saved layouts are untouched; the exclusion applies to defaults only.
 
@@ -20,10 +20,10 @@ Validation: aequera/shell/firefox/tests/browser (List all tabs absent from
 Upstream risk: low; one filter where area properties are stored.
 
 diff --git a/browser/components/customizableui/CustomizableUI.sys.mjs b/browser/components/customizableui/CustomizableUI.sys.mjs
-index 42e7f0b7af51..357f0e9e1db1 100644
+index 305f5e0f6126..42be1b5c3c72 100644
 --- a/browser/components/customizableui/CustomizableUI.sys.mjs
 +++ b/browser/components/customizableui/CustomizableUI.sys.mjs
-@@ -49,6 +49,34 @@ const kPrefHomeButtonUsed = "browser.engagement.home-button.has-used";
+@@ -43,6 +43,35 @@ const kPrefHomeButtonUsed = "browser.engagement.home-button.has-used";
  const kPrefLibraryButtonUsed = "browser.engagement.library-button.has-used";
  const kPrefSidebarButtonUsed = "browser.engagement.sidebar-button.has-used";
  const kPrefSidebarRevampEnabled = "sidebar.revamp";
@@ -34,6 +34,7 @@ index 42e7f0b7af51..357f0e9e1db1 100644
 +const kDefaultPlacementKeys = new Set([
 +  "defaultPlacements",
 +  "verticalTabsDefaultPlacements",
++  "verticalTabsAdditionalPlacements",
 +]);
 +
 +/**
@@ -58,7 +59,7 @@ index 42e7f0b7af51..357f0e9e1db1 100644
  // When false, vertical tabs and the revamped sidebar are independent: a
  // browser shell that hosts the vertical tab strip itself can run vertical
  // tabs with the legacy sidebar. Default true keeps them coupled.
-@@ -1309,7 +1337,12 @@ var CustomizableUIInternal = {
+@@ -1326,7 +1355,12 @@ var CustomizableUIInternal = {
        ) {
          throw new Error("An area cannot change the property for '" + key + "'");
        }

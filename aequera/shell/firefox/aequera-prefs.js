@@ -244,8 +244,9 @@ pref("privacy.globalprivacycontrol.enabled", true);
 // the global switch sets it). Defaults only: choosing "Available" or
 // "Enabled" for a feature in AI Controls, or turning the switch off, turns it
 // back on. Includes Translations, which Firefox counts among its AI
-// features (local models, no cloud). Smart Window (off in Firefox too) and
-// speech recognition are gated by their control pref alone. The
+// features (local models, no cloud). Smart Window (off in Firefox too),
+// speech recognition, and generated new tab widgets (since 162; made on a
+// server, off in Firefox too) are gated by their control pref alone. The
 // inference engine itself (browser.ml.enable) stays: nothing runs it while
 // every feature is blocked, and an add-on or a re-enabled feature needs it.
 pref("browser.ai.control.default", "blocked");
@@ -256,6 +257,7 @@ pref("browser.ai.control.linkPreviewKeyPoints", "blocked");
 pref("browser.ai.control.sidebarChatbot", "blocked");
 pref("browser.ai.control.smartWindow", "blocked");
 pref("browser.ai.control.speechRecognition", "blocked");
+pref("browser.ai.control.generatedWidgets", "blocked");
 // Not browser.ml.chat.page (block() also sets it): the chatbot's "Available"
 // clears it back to the default, which must stay Firefox's (true), or
 // re-enabling the chatbot would leave its page prompts off.

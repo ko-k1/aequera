@@ -88,7 +88,7 @@ add_task(async function test_floats_without_moving_chrome_or_page() {
   ok(hits(gBrowser.selectedBrowser, middle, card.bottom + 4), "the gutter under the card passes the pointer to the page");
 
   // Its button works (Firefox's security delay enables it after a moment).
-  const button = notification.buttonContainer.querySelector("button");
+  const button = notification.buttonContainer.querySelector("moz-button");
   await TestUtils.waitForCondition(() => !button.disabled, "button enabled");
   EventUtils.synthesizeMouseAtCenter(button, {});
   await TestUtils.waitForCondition(() => !notification.isConnected, "clicking the card's button closes it");
@@ -101,7 +101,7 @@ add_task(async function test_card_is_not_the_top_bar() {
   // away from the pointer reaching for a button.
   const notification = await showNotification();
   const rest = box(notification);
-  const button = notification.buttonContainer.querySelector("button");
+  const button = notification.buttonContainer.querySelector("moz-button");
   const holdsStill = async what => {
     // Longer than the open delay, so a drawer that would open has opened.
     await wait(200);
@@ -127,7 +127,7 @@ add_task(async function test_card_is_not_the_top_bar() {
   // Keyboard focus on the card's button (as from Tab) is not focus in the
   // top bar either.
   button.focus({ focusVisible: true });
-  ok(button.matches(":focus-visible"), "the button has keyboard focus");
+  ok(button.buttonEl.matches(":focus-visible"), "the button has keyboard focus");
   await holdsStill("keyboard focus on its button");
   gBrowser.selectedBrowser.focus();
   gBrowser.getNotificationBox().removeNotification(notification, true);

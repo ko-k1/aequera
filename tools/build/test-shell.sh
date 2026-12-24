@@ -78,7 +78,7 @@ FIREFOX_DEFAULTS=(
   --setpref dom.ipc.processCount.webIsolated=4
   --setpref dom.ipc.processPrelaunch.fission.number=3
   --setpref aequera.memory.unloadInactiveAfterMs=0
-  # AI features: Firefox 157's defaults (Aequera blocks them by default);
+  # AI features: Firefox 162's defaults (Aequera blocks them by default);
   # the sidebar tests list the chatbot, the tabs pane shows smart tab groups.
   --setpref browser.ai.control.default=available
   --setpref browser.ai.control.translations=default
@@ -88,6 +88,7 @@ FIREFOX_DEFAULTS=(
   --setpref browser.ai.control.sidebarChatbot=default
   --setpref browser.ai.control.smartWindow=default
   --setpref browser.ai.control.speechRecognition=default
+  --setpref browser.ai.control.generatedWidgets=default
   --setpref browser.ml.chat.enabled=true
   --setpref browser.ml.linkPreview.enabled=true
   --setpref browser.tabs.groups.smart.enabled=true
@@ -126,6 +127,18 @@ if [ "$step" = aequera ] || [ "$step" = all ]; then
   ./mach mochitest --headless "${extra[@]}" \
     browser/aequera/tests/browser browser/aequera-adveil/tests/browser || status=1
 fi
+# Firefox's tests with Firefox's defaults. mach skips a path that matches no
+# test without a word, so a file Firefox moved or removed fails the run here.
+upstream_tests() {
+  local arg missing=0
+  for arg in "$@"; do
+    case "$arg" in
+      *.js) [ -f "$arg" ] || { echo "test-shell: no such test: $arg" >&2; missing=1; } ;;
+    esac
+  done
+  ./mach mochitest --headless "${extra[@]}" "${FIREFOX_DEFAULTS[@]}" "$@" && [ "$missing" = 0 ]
+}
+
 if [ "$step" = upstream ] || [ "$step" = all ]; then
   # Sidebar: patches/browser/aequera-rail touches the revamp coupling,
   # toggleTabstrip, and CustomizableUI.reset. Each file runs in its own
@@ -138,20 +151,20 @@ if [ "$step" = upstream ] || [ "$step" = all ]; then
     browser_sidebar_expand_on_hover.js \
     browser_vertical_tabs.js \
     browser_toolbar_sidebar_button.js; do
-    ./mach mochitest --headless "${extra[@]}" "${FIREFOX_DEFAULTS[@]}" \
+    upstream_tests \
       --setpref sidebar.visibility=always-show \
       "$SIDEBAR_TESTS/$file" || status=1
   done
   # Tab closing / hidden tabs: patches/browser/workspace-hooks touches
   # Tabbrowser's last-tab path.
-  ./mach mochitest --headless "${extra[@]}" "${FIREFOX_DEFAULTS[@]}" \
+  upstream_tests \
     "$TAB_TESTS/browser_closeWindowWithLastTab_contentClose.js" \
     "$TAB_TESTS/browser_hiddentab_contextmenu.js" \
     "$TAB_TESTS/browser_pinned_and_hidden_tabs.js" \
     "$TAB_TESTS/browser_multiselect_tabs_close.js" \
     "$TAB_TESTS/browser_list_all_tabs_menu_items.js" || status=1
   # Bookmarks toolbar: Aequera's drawer restyles and re-times it.
-  ./mach mochitest --headless "${extra[@]}" "${FIREFOX_DEFAULTS[@]}" \
+  upstream_tests \
     "$PLACES_TESTS/browser_autoshow_bookmarks_toolbar.js" \
     "$PLACES_TESTS/browser_bookmarks_toolbar_context_menu_view_options.js" \
     "$PLACES_TESTS/browser_click_bookmarks_on_toolbar.js" \
@@ -159,7 +172,7 @@ if [ "$step" = upstream ] || [ "$step" = all ]; then
   # New tab: patches/browser/newtab changes the page about:newtab and
   # about:home resolve to and the about:home startup cache lookup; with
   # aequera.newtab.enabled off both must behave exactly as in Firefox.
-  ./mach mochitest --headless "${extra[@]}" "${FIREFOX_DEFAULTS[@]}" \
+  upstream_tests \
     --setpref aequera.newtab.enabled=false \
     "$HOMECACHE_TESTS/browser_basic_endtoend.js" \
     "$HOMECACHE_TESTS/browser_no_cache.js" \
@@ -169,7 +182,7 @@ if [ "$step" = upstream ] || [ "$step" = all ]; then
   # gated by aequera.privatebrowsing.enabled; off (with Firefox's promo
   # defaults) the page must behave exactly as in Firefox. The pin promo test
   # is skipped on Firefox's own Linux CI and is left out here too.
-  ./mach mochitest --headless "${extra[@]}" "${FIREFOX_DEFAULTS[@]}" \
+  upstream_tests \
     --setpref aequera.privatebrowsing.enabled=false \
     --setpref browser.vpn_promo.enabled=true \
     --setpref browser.promo.relay.enabled=true \
@@ -184,25 +197,25 @@ if [ "$step" = upstream ] || [ "$step" = all ]; then
   # defaults, the error pages, Settings, and about:protections must behave
   # exactly as in Firefox (the illustration tests check those URLs).
   # Every More from Mozilla test, found at run time so new upstream files
-  # run too, except browser_moreFromMozilla_config.js: it searches Settings
-  # for the literal "More from Mozilla", and the branding names the pane
-  # "More from Aequera" (-vendor-short-name), on master too. An unmatched
-  # glob stays literal, so a moved directory fails the run, never skips it.
+  # run too, except browser_moreFromMozilla.js: it searches Settings for the
+  # literal "More from Mozilla", and the branding names the pane "More from
+  # Aequera" (-vendor-short-name), on master too. An unmatched glob stays
+  # literal, so a moved directory fails the run, never skips it.
   MFM_TESTS=()
   for test in "$PREFS_TESTS"/moreFromMozilla/browser_*.js; do
     case "$test" in
-      */browser_moreFromMozilla_config.js) ;;
+      */browser_moreFromMozilla.js) ;;
       *) MFM_TESTS+=("$test") ;;
     esac
   done
-  ./mach mochitest --headless "${extra[@]}" "${FIREFOX_DEFAULTS[@]}" \
+  upstream_tests \
     --setpref aequera.incontent.enabled=false \
     --setpref browser.preferences.moreFromMozilla=true \
     --setpref browser.vpn_promo.enabled=true \
     --setpref browser.promo.relay.enabled=true \
     --setpref browser.contentblocking.report.show_mobile_app=true \
     --setpref browser.contentblocking.report.hide_vpn_banner=false \
-    browser/base/content/test/about/browser_aboutNetError_feltprivacy_illustrations.js \
+    browser/base/content/test/browser-about/browser_aboutNetError_feltprivacy_illustrations.js \
     "${MFM_TESTS[@]}" \
     "$PREFS_TESTS/browser_defaultbrowser_alwayscheck.js" \
     browser/components/protections/test/browser/browser_protections_vpn.js || status=1
@@ -210,12 +223,12 @@ if [ "$step" = upstream ] || [ "$step" = all ]; then
   # to Browser layout, offered only for a shell-hosted rail
   # (sidebar.verticalTabs.requireRevamp false); with Firefox's defaults the
   # layout settings must behave exactly as in Firefox.
-  ./mach mochitest --headless "${extra[@]}" "${FIREFOX_DEFAULTS[@]}" \
+  upstream_tests \
     "$PREFS_TESTS/browser_tabs_browsing_pane.js" \
     "$PREFS_TESTS/browser_appearance_pane.js" || status=1
   # Extension themes: patches/toolkit/dynamic-themes gates theme.update on
   # aequera.extensions.dynamicThemes; with Firefox's default (on), dynamic
   # and static themes must behave exactly as in Firefox.
-  ./mach mochitest --headless "${extra[@]}" "${FIREFOX_DEFAULTS[@]}"     "$THEME_TESTS/browser_ext_themes_dynamic_updates.js"     "$THEME_TESTS/browser_ext_themes_dynamic_getCurrent.js"     "$THEME_TESTS/browser_ext_themes_dynamic_onUpdated.js"     "$THEME_TESTS/browser_ext_themes_reset.js"     "$THEME_TESTS/browser_ext_themes_static_onUpdated.js" || status=1
+  upstream_tests     "$THEME_TESTS/browser_ext_themes_dynamic_updates.js"     "$THEME_TESTS/browser_ext_themes_dynamic_getCurrent.js"     "$THEME_TESTS/browser_ext_themes_dynamic_onUpdated.js"     "$THEME_TESTS/browser_ext_themes_reset.js"     "$THEME_TESTS/browser_ext_themes_static_onUpdated.js" || status=1
 fi
 exit $status

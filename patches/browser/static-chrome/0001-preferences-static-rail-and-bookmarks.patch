@@ -33,10 +33,10 @@ Validation: aequera/shell/firefox/tests/browser/browser_aequera_rail_side.js
 Upstream risk: low-medium; same settings-redesign config as rail-position.
 
 diff --git a/browser/components/preferences/config/tabs-browsing.mjs b/browser/components/preferences/config/tabs-browsing.mjs
-index 9e2936755f88..8c57cdeb2258 100644
+index 1162bbdd54b5..ca0c14226056 100644
 --- a/browser/components/preferences/config/tabs-browsing.mjs
 +++ b/browser/components/preferences/config/tabs-browsing.mjs
-@@ -109,6 +109,9 @@ Preferences.addAll([
+@@ -111,6 +111,9 @@ Preferences.addAll([
    { id: "sidebar.verticalTabs", type: "bool" },
    { id: "sidebar.position_start", type: "bool" },
    { id: "aequera.rail.magnify", type: "bool" },
@@ -46,7 +46,7 @@ index 9e2936755f88..8c57cdeb2258 100644
  ]);
  
  if (lazy.AppConstants.platform === "win") {
-@@ -652,6 +655,36 @@ Preferences.addSetting({
+@@ -692,6 +695,36 @@ Preferences.addSetting({
      !Services.prefs.getBoolPref("sidebar.verticalTabs.requireRevamp", true),
  });
  
@@ -83,7 +83,7 @@ index 9e2936755f88..8c57cdeb2258 100644
  SettingGroupManager.registerGroups({
    browserLayout: {
      subcategory: "layout",
-@@ -706,6 +739,14 @@ SettingGroupManager.registerGroups({
+@@ -746,6 +779,14 @@ SettingGroupManager.registerGroups({
          id: "browserLayoutTabsMagnify",
          l10nId: "browser-layout-tabs-magnify",
        },
@@ -99,10 +99,10 @@ index 9e2936755f88..8c57cdeb2258 100644
    },
    tabs: {
 diff --git a/browser/locales/en-US/browser/preferences/preferences.ftl b/browser/locales/en-US/browser/preferences/preferences.ftl
-index b3df13e9b8e5..bc458ef7654a 100644
+index ef253906692f..d22d8eddf87c 100644
 --- a/browser/locales/en-US/browser/preferences/preferences.ftl
 +++ b/browser/locales/en-US/browser/preferences/preferences.ftl
-@@ -378,6 +378,14 @@ browser-layout-tabs-magnify =
+@@ -364,6 +364,14 @@ browser-layout-tabs-magnify =
      .label = Magnify tab icons under the pointer
      .description = The icons near the pointer grow so the one you are about to click is easy to spot. Tabs stay in place.
  

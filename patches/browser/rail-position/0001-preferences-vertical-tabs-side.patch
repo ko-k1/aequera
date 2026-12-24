@@ -33,10 +33,10 @@ Upstream risk: low-medium; one setting and one group item in the
   reworking, so the group's item list may move between releases.
 
 diff --git a/browser/components/preferences/config/tabs-browsing.mjs b/browser/components/preferences/config/tabs-browsing.mjs
-index 4f4aa1a0d9a5..5733b8630d4a 100644
+index 5c420448ed01..aae1a58fc00f 100644
 --- a/browser/components/preferences/config/tabs-browsing.mjs
 +++ b/browser/components/preferences/config/tabs-browsing.mjs
-@@ -107,6 +107,7 @@ Preferences.addAll([
+@@ -109,6 +109,7 @@ Preferences.addAll([
  
    // Browser layout
    { id: "sidebar.verticalTabs", type: "bool" },
@@ -44,7 +44,7 @@ index 4f4aa1a0d9a5..5733b8630d4a 100644
  ]);
  
  if (lazy.AppConstants.platform === "win") {
-@@ -621,6 +622,23 @@ Preferences.addSetting({
+@@ -661,6 +662,23 @@ Preferences.addSetting({
    set: value => value === "true",
  });
  
@@ -68,7 +68,7 @@ index 4f4aa1a0d9a5..5733b8630d4a 100644
  SettingGroupManager.registerGroups({
    browserLayout: {
      subcategory: "layout",
-@@ -654,6 +672,23 @@ SettingGroupManager.registerGroups({
+@@ -694,6 +712,23 @@ SettingGroupManager.registerGroups({
            },
          ],
        },
@@ -93,10 +93,10 @@ index 4f4aa1a0d9a5..5733b8630d4a 100644
    },
    tabs: {
 diff --git a/browser/locales/en-US/browser/preferences/preferences.ftl b/browser/locales/en-US/browser/preferences/preferences.ftl
-index 0097319b4918..43f6312e231c 100644
+index 7556518dda4d..4ae8834105d3 100644
 --- a/browser/locales/en-US/browser/preferences/preferences.ftl
 +++ b/browser/locales/en-US/browser/preferences/preferences.ftl
-@@ -365,6 +365,15 @@ browser-layout-vertical-tabs2 =
+@@ -351,6 +351,15 @@ browser-layout-vertical-tabs2 =
      .title = Tabs on the side, in the sidebar
      .description = Tabs on the side, in the sidebar
  

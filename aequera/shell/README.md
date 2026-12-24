@@ -828,7 +828,9 @@ halo with a status badge, 1 to 2 KB each, light and dark through
 `prefers-color-scheme`), at each original's intrinsic size, which pages that
 do not size the image rely on. Every page, shadow root, and Firefox test
 that names those URLs keeps working. Product identity, like the branding,
-so not pref-gated.
+so not pref-gated. The error pages' two are the exception: Firefox serves
+them from `resource://content-accessible/`, which no override reaches, so
+`patches/toolkit/in-content/0002` installs Aequera's files there instead.
 
 | Firefox illustration | Shown in | Aequera |
 |---|---|---|
@@ -848,8 +850,8 @@ Aequera designs above).
 
 Tests: `tests/browser/browser_aequera_incontent.js` (Settings' accent,
 canvas, navigation card and selection bar, island separators, and search
-line; a certificate error's card and illustration; the
-overrides and their sizes; pref off; forced colors; the private page). The
+line; a certificate error's card and illustration; the replaced
+illustrations and their sizes; pref off; forced colors; the private page). The
 upstream gate runs Firefox's error-page illustration, More from Mozilla,
 default browser, and protections VPN tests with the pref off and Firefox's
 promo defaults.

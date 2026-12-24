@@ -79,10 +79,10 @@ index ae911763ed21..68b08cde0358 100644
       * A boolean value indicating whether client-side decorations should
       * contain a minimize button.
 diff --git a/widget/gtk/nsLookAndFeel.cpp b/widget/gtk/nsLookAndFeel.cpp
-index a2b5aa458018..4d7563226123 100644
+index 3a9efeb2639e..c82f86aab8ce 100644
 --- a/widget/gtk/nsLookAndFeel.cpp
 +++ b/widget/gtk/nsLookAndFeel.cpp
-@@ -1085,6 +1085,15 @@ nsresult nsLookAndFeel::NativeGetInt(IntID aID, int32_t& aResult) {
+@@ -1089,6 +1089,15 @@ nsresult nsLookAndFeel::NativeGetInt(IntID aID, int32_t& aResult) {
                  gdk_screen_is_composited(screen);
        break;
      }
@@ -99,10 +99,10 @@ index a2b5aa458018..4d7563226123 100644
        EnsureInit();
        aResult = mCSDMaximizeButton;
 diff --git a/widget/nsXPLookAndFeel.cpp b/widget/nsXPLookAndFeel.cpp
-index 25411602badd..e39eb62d00f4 100644
+index 244880d73a4b..3f4a3cfa19a5 100644
 --- a/widget/nsXPLookAndFeel.cpp
 +++ b/widget/nsXPLookAndFeel.cpp
-@@ -135,6 +135,7 @@ static const char sIntPrefs[][45] = {
+@@ -134,6 +134,7 @@ static const char sIntPrefs[][45] = {
      "ui.tooltipOffsetVertical",
      "ui.GtkCSDAvailable",
      "ui.GtkCSDTransparencyAvailable",
@@ -110,7 +110,7 @@ index 25411602badd..e39eb62d00f4 100644
      "ui.GtkCSDMinimizeButton",
      "ui.GtkCSDMaximizeButton",
      "ui.GtkCSDCloseButton",
-@@ -521,6 +522,8 @@ static constexpr struct {
+@@ -518,6 +519,8 @@ static constexpr struct {
      {"widget.gtk.libadwaita-colors.enabled"_ns, widget::ThemeChangeKind::Style},
      {"widget.gtk.theme-scrollbar-colors.enabled"_ns,
       widget::ThemeChangeKind::Style},
@@ -120,10 +120,10 @@ index 25411602badd..e39eb62d00f4 100644
      // need to re-layout.
      {"browser.theme.toolbar-theme"_ns, widget::ThemeChangeKind::AllBits},
 diff --git a/xpcom/ds/StaticAtoms.py b/xpcom/ds/StaticAtoms.py
-index 47062562d22f..4093bb6c3825 100644
+index 281b55111d75..9ab1f8524bc6 100644
 --- a/xpcom/ds/StaticAtoms.py
 +++ b/xpcom/ds/StaticAtoms.py
-@@ -2342,6 +2342,7 @@ STATIC_ATOMS = [
+@@ -2352,6 +2352,7 @@ STATIC_ATOMS = [
      Atom("_moz_swipe_animation_enabled", "-moz-swipe-animation-enabled"),
      Atom("_moz_gtk_csd_available", "-moz-gtk-csd-available"),
      Atom("_moz_gtk_csd_transparency_available", "-moz-gtk-csd-transparency-available"),

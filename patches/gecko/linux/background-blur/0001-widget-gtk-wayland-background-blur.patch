@@ -16,7 +16,8 @@ What it changes:
   - nsWaylandDisplay binds ext_background_effect_manager_v1 and tracks its
     blur capability; a capability change after startup notifies
     LookAndFeel (media queries only).
-  - nsWindowWayland::UpdateBackgroundBlur: for a mapped toplevel, sets the
+  - nsWindowWaylandToplevelGtk::UpdateBackgroundBlur (declared on
+    nsWindowWaylandToplevel, like the PiP hooks): for a mapped toplevel, sets the
     blur region of GTK's toplevel wl_surface to the client area minus the
     window's opaque region (the display list's, which the opaque-region path
     already computes) and minus the rounded CSD corners when they are drawn,
@@ -50,16 +51,21 @@ Validation: compiled Linux build (157.0.1, bootstrap toolchains). Aequera in
   and mCommitWindow added next to OnMapNative and the PiP members); both
   kept. The blur code still commits GTK's toplevel wl_surface itself, as
   PiP still does. Not yet compiled or run on 158.0 (no Linux build host).
+  Rebased onto 162.0.2: Bug 2080200 and Bug 2087060 split nsWindowWayland
+  into toplevel/popup and Gtk classes, so the code moved to
+  nsWindowWaylandToplevelGtk next to PiP's, and the unmap cleanup from
+  nsWindow::OnUnmap to its new OnUnmapNative hook. No change in behavior.
 Upstream risk: medium. Hooks nsWindow's opaque-region path, container
-  size-allocate, and the Wayland map/unmap/destroy paths next to PiP's;
+  size-allocate, and the Wayland toplevel's map/unmap/destroy paths next to
+  PiP's;
   conflicts if Mozilla reworks those. If Mozilla adopts the protocol
   itself, drop this patch in favor of upstream's.
 
 diff --git a/modules/libpref/init/StaticPrefList.yaml b/modules/libpref/init/StaticPrefList.yaml
-index 80be46d83cc0..b97be57eecde 100644
+index 78cadd5a6808..a56b2906a058 100644
 --- a/modules/libpref/init/StaticPrefList.yaml
 +++ b/modules/libpref/init/StaticPrefList.yaml
-@@ -21113,6 +21113,13 @@
+@@ -21588,6 +21588,13 @@
    value: true
    mirror: once
  
@@ -74,7 +80,7 @@ index 80be46d83cc0..b97be57eecde 100644
  - name: widget.wayland.vsync.enabled
    type: bool
 diff --git a/widget/gtk/nsWaylandDisplay.cpp b/widget/gtk/nsWaylandDisplay.cpp
-index f64d7fee0b7f..f3b017a44a8e 100644
+index fbf33c22ec03..f44a34e11287 100644
 --- a/widget/gtk/nsWaylandDisplay.cpp
 +++ b/widget/gtk/nsWaylandDisplay.cpp
 @@ -11,6 +11,7 @@
@@ -140,7 +146,7 @@ index f64d7fee0b7f..f3b017a44a8e 100644
    } else if (iface.EqualsLiteral("xdg_wm_base")) {
      uint32_t vers = MIN(version, (uint32_t)xdg_wm_base_interface.version);
      auto* xdgWm = WaylandRegistryBind<xdg_wm_base>(
-@@ -1378,6 +1420,7 @@ void nsWaylandDisplay::Init() {
+@@ -1406,6 +1448,7 @@ void nsWaylandDisplay::Init() {
    if (!GetFractionalScaleManager()) {
      NS_WARNING("Missing wp_fractional_scale_v1 wayland protocol!");
    }
@@ -187,61 +193,68 @@ index e66056d2ac4a..b419105f6d46 100644
    xdg_session_manager_v1* mSessionManager = nullptr;
    xdg_session_v1* mWaylandSession = nullptr;
 diff --git a/widget/gtk/nsWindow.cpp b/widget/gtk/nsWindow.cpp
-index 8b8fc4480ab2..5a1b869a9db0 100644
+index 5cc1786a2178..834c83a88ec3 100644
 --- a/widget/gtk/nsWindow.cpp
 +++ b/widget/gtk/nsWindow.cpp
-@@ -2401,6 +2401,12 @@ void nsWindow::OnContainerSizeAllocate(GtkAllocation* aAllocation) {
+@@ -2433,6 +2433,12 @@ void nsWindow::OnContainerSizeAllocate(GtkAllocation* aAllocation) {
  
    SchedulePendingBounds();
  
 +#ifdef MOZ_WAYLAND
-+  if (AsWayland()) {
-+    AsWayland()->UpdateBackgroundBlur();
++  if (auto* toplevel = AsWaylandToplevel()) {
++    toplevel->UpdateBackgroundBlur();
 +  }
 +#endif
 +
    // Invalidate the new part of the window now for the pending paint to
    // minimize background flashes (GDK does not do this for external
    // renewClientSizes of toplevels.)
-@@ -5073,6 +5079,12 @@ void nsWindow::UpdateOpaqueRegionInternal() {
+@@ -5145,6 +5151,12 @@ void nsWindow::UpdateOpaqueRegionInternal() {
+       cairo_region_destroy(region);
      }
- #endif
    }
 +
 +#ifdef MOZ_WAYLAND
-+  if (AsWayland()) {
-+    AsWayland()->UpdateBackgroundBlur();
++  if (auto* toplevel = AsWaylandToplevel()) {
++    toplevel->UpdateBackgroundBlur();
 +  }
 +#endif
  }
  
  bool nsWindow::IsChromeWindowTitlebar() {
-@@ -7401,6 +7413,7 @@ void nsWindow::OnUnmap() {
- #ifdef MOZ_WAYLAND
-   if (AsWayland()) {
-     AsWayland()->ClearPipResources();
-+    AsWayland()->ClearBackgroundBlur(/* aCommit */ false);
-   }
- #endif
+diff --git a/widget/gtk/nsWindowWayland.h b/widget/gtk/nsWindowWayland.h
+index e4c4af2a0472..575e2c2c685d 100644
+--- a/widget/gtk/nsWindowWayland.h
++++ b/widget/gtk/nsWindowWayland.h
+@@ -108,6 +108,11 @@ class nsWindowWaylandToplevel : public nsWindowWayland {
+   virtual bool PIPResize(GdkWindowEdge aEdge) = 0;
+   virtual void ClearPipResources() = 0;
  
-diff --git a/widget/gtk/nsWindowWayland.cpp b/widget/gtk/nsWindowWayland.cpp
-index e45d51344563..111a86447d90 100644
---- a/widget/gtk/nsWindowWayland.cpp
-+++ b/widget/gtk/nsWindowWayland.cpp
-@@ -6,8 +6,12 @@
++  // Asks the compositor to blur what is behind the translucent parts of a
++  // toplevel window: its client area minus the opaque region and the rounded
++  // corners (ext-background-effect-v1).
++  virtual void UpdateBackgroundBlur() = 0;
++
+   // The popup chain is rooted at the toplevel window itself, so the first
+   // popup attached to us is simply our next link.
+   nsWindowWaylandPopup* GetFirstPopup() {
+diff --git a/widget/gtk/nsWindowWaylandGtk.cpp b/widget/gtk/nsWindowWaylandGtk.cpp
+index 52cc10303ba8..73f274218b1f 100644
+--- a/widget/gtk/nsWindowWaylandGtk.cpp
++++ b/widget/gtk/nsWindowWaylandGtk.cpp
+@@ -6,7 +6,11 @@
  
  #include <dlfcn.h>
  
 +#include <algorithm>
 +#include <cmath>
 +
- #include "WaylandVsyncSource.h"
  #include "WidgetUtilsGtk.h"
 +#include "mozilla/LookAndFeel.h"
- #include "mozilla/PresShell.h"
  #include "mozilla/StaticPrefs_widget.h"
- #include "mozilla/VsyncDispatcher.h"
-@@ -2062,6 +2066,117 @@ void nsWindowWayland::ClearPipResources() {
+ #include "mozilla/gfx/Logging.h"
+ #include "mozilla/webrender/WebRenderTypes.h"
+@@ -191,6 +195,118 @@ void nsWindowWaylandToplevelGtk::ClearPipResources() {
    MozClearPointer(mPipResources.mXdgSurface, xdg_surface_destroy);
  }
  
@@ -266,7 +279,7 @@ index e45d51344563..111a86447d90 100644
 +  }
 +}
 +
-+void nsWindowWayland::UpdateBackgroundBlur() {
++void nsWindowWaylandToplevelGtk::UpdateBackgroundBlur() {
 +  if (mWindowType != WindowType::TopLevel || !mIsMapped || !mGdkWindow) {
 +    return;
 +  }
@@ -323,7 +336,8 @@ index e45d51344563..111a86447d90 100644
 +  }
 +  mBackgroundBlur.mRegion = region;
 +
-+  LOG("nsWindowWayland::UpdateBackgroundBlur() %u rects", region.GetNumRects());
++  LOG("nsWindowWaylandToplevelGtk::UpdateBackgroundBlur() %u rects",
++      region.GetNumRects());
 +  wl_region* blurRegion = nullptr;
 +  if (!region.IsEmpty()) {
 +    blurRegion = wl_compositor_create_region(display->GetCompositor());
@@ -342,11 +356,11 @@ index e45d51344563..111a86447d90 100644
 +  wl_surface_commit(surface);
 +}
 +
-+void nsWindowWayland::ClearBackgroundBlur(bool aCommit) {
++void nsWindowWaylandToplevelGtk::ClearBackgroundBlur(bool aCommit) {
 +  if (!mBackgroundBlur.mEffect) {
 +    return;
 +  }
-+  LOG("nsWindowWayland::ClearBackgroundBlur()");
++  LOG("nsWindowWaylandToplevelGtk::ClearBackgroundBlur()");
 +  MozClearPointer(mBackgroundBlur.mEffect,
 +                  ext_background_effect_surface_v1_destroy);
 +  if (aCommit) {
@@ -356,50 +370,52 @@ index e45d51344563..111a86447d90 100644
 +  mBackgroundBlur.mRegion.SetEmpty();
 +}
 +
- bool nsWindowWayland::PIPMove() {
+ bool nsWindowWaylandToplevelGtk::PIPMove() {
    if (!mPipResources.mPipSurface) {
      return false;
-@@ -2183,6 +2298,7 @@ void nsWindowWayland::DestroyNative() {
+@@ -300,6 +416,7 @@ void nsWindowWaylandToplevelGtk::DestroyNative() {
+     mXdgToplevelRealizedID = 0;
    }
    MozClearPointer(mSessionRestoreToken, xdg_toplevel_session_v1_destroy);
-   ClearPipResources();
 +  ClearBackgroundBlur(/* aCommit */ false);
+   UnlockNativePointer();
+ }
  
-   // Shut down our local vsync source
-   // Also drops reference to nsWindow::mSurface.
-@@ -2300,7 +2416,10 @@ bool nsWindowWayland::ApplyEnterLeaveMutterWorkaround() {
+@@ -375,8 +492,14 @@ bool nsWindowWaylandToplevelGtk::ApplyEnterLeaveMutterWorkaround() {
    return false;
  }
  
--void nsWindowWayland::OnMapNative() { MaybeCreatePipResources(); }
-+void nsWindowWayland::OnMapNative() {
+-void nsWindowWaylandToplevelGtk::OnMapNative() { MaybeCreatePipResources(); }
+-void nsWindowWaylandToplevelGtk::OnUnmapNative() { ClearPipResources(); }
++void nsWindowWaylandToplevelGtk::OnMapNative() {
 +  MaybeCreatePipResources();
 +  UpdateBackgroundBlur();
 +}
++void nsWindowWaylandToplevelGtk::OnUnmapNative() {
++  ClearPipResources();
++  ClearBackgroundBlur(/* aCommit */ false);
++}
  
- // Force commit to toplevel GdkWindow (mShell) to propagate
- // changes made to mContainer. There's only way how to force Gtk3 to
-diff --git a/widget/gtk/nsWindowWayland.h b/widget/gtk/nsWindowWayland.h
-index 39a70c984c03..81c322380258 100644
---- a/widget/gtk/nsWindowWayland.h
-+++ b/widget/gtk/nsWindowWayland.h
-@@ -56,6 +56,12 @@ class nsWindowWayland final : public nsWindow {
+ void nsWindowWaylandToplevelGtk::HideAndRemoveAppPopups() {
+   // Hide back-to-front so child popups close before their parents.
+diff --git a/widget/gtk/nsWindowWaylandGtk.h b/widget/gtk/nsWindowWaylandGtk.h
+index d85543fcd126..df603070d439 100644
+--- a/widget/gtk/nsWindowWaylandGtk.h
++++ b/widget/gtk/nsWindowWaylandGtk.h
+@@ -30,6 +30,9 @@ class nsWindowWaylandToplevelGtk final : public nsWindowWaylandToplevel {
    void MaybeCreatePipResources();
-   void ClearPipResources();
+   void ClearPipResources() override;
  
-+  // Asks the compositor to blur what is behind the translucent parts of a
-+  // toplevel window: its client area minus the opaque region and the rounded
-+  // corners (ext-background-effect-v1).
-+  void UpdateBackgroundBlur();
++  void UpdateBackgroundBlur() override;
 +  void ClearBackgroundBlur(bool aCommit);
 +
-   bool ApplyEnterLeaveMutterWorkaround();
+   bool ApplyEnterLeaveMutterWorkaround() override;
  
-   void ForceToplevelCommit();
-@@ -253,6 +259,14 @@ class nsWindowWayland final : public nsWindow {
-   RefPtr<GdkWindow> mCommitWindow;
-   static constexpr int sCommitOrigin = -100;
-   int mCommitWindowPosition = sCommitOrigin;
+  protected:
+@@ -51,6 +54,14 @@ class nsWindowWaylandToplevelGtk final : public nsWindowWaylandToplevel {
+     struct xx_pip_v1* mPipSurface = nullptr;
+     LayoutDeviceIntSize mConfigureSize;
+   } mPipResources;
 +
 +  struct {
 +    struct ext_background_effect_surface_v1* mEffect = nullptr;
@@ -410,7 +426,7 @@ index 39a70c984c03..81c322380258 100644
 +  } mBackgroundBlur;
  };
  
- }  // namespace mozilla::widget
+ class nsWindowWaylandPopupGtk final : public nsWindowWaylandPopup {
 diff --git a/widget/gtk/wayland/ext-background-effect-v1-client-protocol.h b/widget/gtk/wayland/ext-background-effect-v1-client-protocol.h
 new file mode 100644
 index 000000000000..1eaa09e01726

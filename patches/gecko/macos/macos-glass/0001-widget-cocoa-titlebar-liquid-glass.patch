@@ -30,10 +30,10 @@ Upstream risk: low. One file plus a pref; if Mozilla adopts glass for
   titlebars itself, drop this patch.
 
 diff --git a/modules/libpref/init/StaticPrefList.yaml b/modules/libpref/init/StaticPrefList.yaml
-index b97be57eecde..93afb32a2c5f 100644
+index a56b2906a058..380ae94256dd 100644
 --- a/modules/libpref/init/StaticPrefList.yaml
 +++ b/modules/libpref/init/StaticPrefList.yaml
-@@ -20935,6 +20935,13 @@
+@@ -21410,6 +21410,13 @@
    value: false
    mirror: always
  
@@ -48,7 +48,7 @@ index b97be57eecde..93afb32a2c5f 100644
    type: RelaxedAtomicBool
    value: false
 diff --git a/widget/cocoa/VibrancyManager.mm b/widget/cocoa/VibrancyManager.mm
-index bc62ff282856..b62cf3fa5d71 100644
+index 8809e2be6c96..24e4abec233c 100644
 --- a/widget/cocoa/VibrancyManager.mm
 +++ b/widget/cocoa/VibrancyManager.mm
 @@ -78,6 +78,40 @@ static NSVisualEffectBlendingMode VisualEffectBlendingModeForVibrancyType(
@@ -105,7 +105,7 @@ index bc62ff282856..b62cf3fa5d71 100644
  }
 @@ -124,7 +160,12 @@ bool VibrancyManager::UpdateVibrantRegion(
    if (!slot) {
-     slot = MakeUnique<ViewRegion>();
+     slot = std::make_unique<ViewRegion>();
    }
 -  return slot->UpdateRegion(aRegion, mCoordinateConverter, mContainerView, ^() {
 -    return [[MOZVibrantView alloc] initWithFrame:NSZeroRect vibrancyType:aType];

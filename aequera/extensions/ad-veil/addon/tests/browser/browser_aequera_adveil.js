@@ -880,7 +880,7 @@ add_task(async function test_veil_mode() {
     "resource://testing-common/UrlClassifierTestUtils.sys.mjs"
   );
   const { ContentBlockingAllowList } = ChromeUtils.importESModule(
-    "resource://gre/modules/ContentBlockingAllowList.sys.mjs"
+    "moz-src:///toolkit/components/antitracking/ContentBlockingAllowList.sys.mjs"
   );
   await SpecialPowers.pushPrefEnv({
     set: [

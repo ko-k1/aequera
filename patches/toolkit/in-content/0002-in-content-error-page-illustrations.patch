@@ -1,0 +1,41 @@
+Subject: [PATCH] toolkit: install the Aequera error page illustrations
+
+Why Firefox source must change:
+  The network and certificate error pages show Firefox's illustrations from
+  resource://content-accessible/illustrations/ (Bug 2088993; until 162 they
+  had chrome://global/skin URLs). The chrome registry's override directive,
+  which the shell's jar.mn uses for every other illustration, only takes
+  chrome: URLs, and only toolkit's moz.build says which files are installed
+  there; installing the same names from another directory is a build error.
+
+What it changes (2 lines in toolkit/themes/moz.build):
+  - no-connection.svg and security-error.svg are installed from the overlay
+    "shell-chrome" (browser/aequera/incontent/illustrations) instead of
+    toolkit/themes/shared. The URLs, file names, and intrinsic sizes are
+    unchanged, so pages and Firefox's tests that name them keep working;
+    Firefox's files stay in the tree, unused.
+
+Depends on: overlay "shell-chrome" (the two files; without it the build
+  stops on the missing source).
+Validation: aequera/shell/firefox/tests/browser/browser_aequera_incontent.js
+  (both URLs serve Aequera's art at the original size; the certificate
+  error card shows it); Firefox's
+  browser_aboutNetError_feltprivacy_illustrations.js.
+Upstream risk: low. If Firefox moves the files again, the patch conflicts,
+  or the test finds Firefox's art at the new URL.
+
+diff --git a/toolkit/themes/moz.build b/toolkit/themes/moz.build
+index a17fcd309c0a..50cacc447576 100644
+--- a/toolkit/themes/moz.build
++++ b/toolkit/themes/moz.build
+@@ -56,8 +56,8 @@ if app == "mobile/android":
+     ]
+ else:
+     CONTENT_ACCESSIBLE_FILES.illustrations += [
+-        "shared/illustrations/no-connection.svg",
+-        "shared/illustrations/security-error.svg",
++        "/browser/aequera/incontent/illustrations/no-connection.svg",
++        "/browser/aequera/incontent/illustrations/security-error.svg",
+     ]
+ 
+ 

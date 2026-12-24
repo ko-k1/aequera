@@ -12,7 +12,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "shell-chrome@aequera",
-      "strict_min_version": "159.0.1"
+      "strict_min_version": "162.0.2"
     }
   },
   "permissions": ["tabs", "sessions", "storage", "history", "bookmarks"],

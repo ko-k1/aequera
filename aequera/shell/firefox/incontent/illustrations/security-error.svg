@@ -1,7 +1,7 @@
 <!-- This Source Code Form is subject to the terms of the Mozilla Public
    - License, v. 2.0. If a copy of the MPL was not distributed with this
    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
-<!-- Aequera: security error (overrides chrome://global/skin/illustrations/security-error.svg).
+<!-- Aequera: security error (served at resource://content-accessible/illustrations/security-error.svg).
      Generated layout: the Aequera mark (branding about-logo.svg) on a halo, with a status badge. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="162" height="159" viewBox="0 0 200 200" fill="none">
   <style>
