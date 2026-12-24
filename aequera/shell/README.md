@@ -496,6 +496,11 @@ private tabs, media/WebRTC/Picture-in-Picture tabs, pages that ask before
 unload, and tabs marked `undiscardable` stay loaded. Session state is flushed
 first; switching back reloads the page.
 
+`tab-unload.js` (`AequeraTabUnload`) is what this shares with the unloading of
+parked workspace tabs (`aequera.workspaces.unloadAfterMs`): the tabs neither
+may unload, the discard itself, and the delay prefs, where a negative value
+recovers to 10 minutes.
+
 ## Bookmarks drawer (`bookmarks/`)
 
 With `aequera.bookmarks.hoverPeek` on and Firefox's toolbar visibility

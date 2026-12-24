@@ -30,9 +30,6 @@ var AequeraWorkspaces = (() => {
   const SORT_KEY_ID = "aequera-key-sort-tabs";
   const WARN_CLOSE_PREF = "aequera.workspaces.warnOnClose";
   const UNLOAD_PREF = "aequera.workspaces.unloadAfterMs";
-  // Firefox's own floor for memory-pressure tab unloading. Leaving a
-  // workspace for at least this long is what makes a reload acceptable.
-  const UNLOAD_DEFAULT_MS = 10 * 60 * 1000;
   // A tab whose discard failed (a beforeunload prompt, a dialog) is tried
   // again after this long instead of immediately.
   const UNLOAD_RETRY_MS = 60 * 1000;
@@ -176,7 +173,7 @@ var AequeraWorkspaces = (() => {
 
     /** Delay before a parked tab is discarded; 0 keeps every tab loaded. */
     unloadDelay() {
-      return Math.max(0, Services.prefs.getIntPref(UNLOAD_PREF, UNLOAD_DEFAULT_MS));
+      return AequeraTabUnload.delay(UNLOAD_PREF);
     },
 
     /**
@@ -209,35 +206,10 @@ var AequeraWorkspaces = (() => {
       }
     },
 
-    /**
-     * A parked tab may be discarded once its own delay has passed. Anything
-     * a user is watching, listening to, or sharing, or that a page/extension
-     * asked to keep loaded, stays live: the same protections as Firefox's own
-     * TabUnloader.
-     */
+    /** A parked tab may be discarded once its own delay has passed, unless
+     * it is one no unloader touches. */
     canUnload(tab) {
-      if (tab.selected || !this.isParked(tab)) {
-        return false;
-      }
-      if (tab.undiscardable || tab.soundPlaying || tab.pictureinpicture || tab.hasAttribute("pending")) {
-        return false;
-      }
-      const browser = tab.linkedBrowser;
-      if (!browser?.isConnected || !browser.isRemoteBrowser) {
-        return false;
-      }
-      if (browser._sharingState?.webRTC?.sharing) {
-        return false;
-      }
-      try {
-        if (browser.browsingContext?.currentWindowGlobal?.hasActivePeerConnections()) {
-          return false;
-        }
-      } catch {
-        // A browser going away: nothing to discard.
-        return false;
-      }
-      return !(typeof PrivateBrowsingUtils != "undefined" && PrivateBrowsingUtils.isBrowserPrivate(browser));
+      return this.isParked(tab) && AequeraTabUnload.canUnload(tab);
     },
 
     /**
@@ -262,7 +234,7 @@ var AequeraWorkspaces = (() => {
       const now = Date.now();
       let nextAt = Infinity;
       for (const tab of gBrowser.tabs) {
-        if (!this.isParked(tab) || tab.hasAttribute("pending") || !this.canUnload(tab)) {
+        if (!this.canUnload(tab)) {
           // A protected tab is not given a wake-up of its own: the next
           // workspace switch or sort checks it again once its protection is
           // gone. A due tab that failed to discard has a retry time below.
@@ -308,37 +280,19 @@ var AequeraWorkspaces = (() => {
         if (this.unloaded) {
           break;
         }
-        if (!this.isParked(tab) || tab.hasAttribute("pending")) {
+        const wanted = () => this.canUnload(tab) && (!due || isDue(tab));
+        if (!wanted()) {
           continue;
         }
-        if (due && !isDue(tab)) {
-          continue;
-        }
-        if (!this.canUnload(tab)) {
-          continue;
-        }
-        try {
-          await gBrowser.prepareDiscardBrowser(tab);
-        } catch {
-          this.unloadRetryAt.set(tab, Date.now() + UNLOAD_RETRY_MS);
-          continue;
-        }
-        // Flushing is async: the tab may have been selected, closed, or
-        // started playing media since the snapshot.
-        if (!this.canUnload(tab) || (due && !isDue(tab))) {
-          continue;
-        }
-        try {
-          if (gBrowser.discardBrowser(tab)) {
+        switch (await AequeraTabUnload.discard(tab, wanted)) {
+          case "discarded":
             this.parkedSince.delete(tab);
             this.unloadRetryAt.delete(tab);
             unloaded++;
-          } else {
+            break;
+          case "failed":
             this.unloadRetryAt.set(tab, Date.now() + UNLOAD_RETRY_MS);
-          }
-        } catch (error) {
-          this.unloadRetryAt.set(tab, Date.now() + UNLOAD_RETRY_MS);
-          console.error("aequera-workspaces: discarding a parked tab failed", error);
+            break;
         }
       }
       return unloaded;

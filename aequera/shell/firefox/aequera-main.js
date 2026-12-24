@@ -19,6 +19,7 @@ for (const name of [
   "tor/aequera-tor.js",
   "aequera-frame.js",
   "aequera-hover.js",
+  "memory/tab-unload.js",
   "workspaces/workspace-model.js",
   "workspaces/site-sort-model.js",
   "rail/aequera-rail.js",
