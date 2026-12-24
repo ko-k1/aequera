@@ -84,7 +84,8 @@
 /* The active workspace, drawn once for the whole list and moved to its row
  * (--aequera-ws-index, aequera-workspaces.js), so a switch travels from the old
  * row to the new one:
- *   ::after: an accent circle over the dot, the same size, in both rail states;
+ *   ::after: an accent circle over the dot, the same size, in both rail states.
+ *     On the way it stretches toward the new dot and closes up on it;
  *   ::before: the row's highlight, only while the rail is widened. Collapsed, a
  *     28px wash around a dot says nothing its color does not. */
 #aequera-workspace-list::before,
@@ -112,15 +113,43 @@
   opacity: 1;
 }
 
+/* The circle's top and bottom edges, moved on their own: the one ahead arrives
+ * first and the one behind sets off gently and catches up. Registered lengths,
+ * so a switch during a switch continues from where both are. */
+@property --aequera-ws-dot-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --aequera-ws-dot-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 #aequera-workspace-list::after {
+  /* 7px: centered on the row, as its dot is; 17px: 10px further down. */
+  --aequera-ws-dot-top: calc(var(--aequera-ws-index, 0) * var(--aequera-ws-step) + 7px);
+  --aequera-ws-dot-bottom: calc(var(--aequera-ws-index, 0) * var(--aequera-ws-step) + 17px);
+  --aequera-ws-ahead: calc(var(--aequera-motion-duration, 250ms) * 0.6) var(--aequera-motion-easing, ease-in-out);
+  --aequera-ws-behind: var(--aequera-motion-duration, 250ms) var(--ae-ease-smooth);
   inset-inline-start: var(--aequera-dock-dot-start);
   width: 10px;
-  height: 10px;
-  border-radius: 50%;
+  /* A strip as tall as the rows, clipped to the circle: its ends stay round
+   * at any length, and moving it lays nothing out. */
+  height: calc(var(--aequera-ws-count, 1) * var(--aequera-ws-step) - 2px);
   background-color: var(--color-accent-primary, AccentColor);
-  /* 7px: centered on the row, as its dot is. */
-  translate: 0 calc(var(--aequera-ws-index, 0) * var(--aequera-ws-step) + 7px);
-  transition: translate var(--aequera-motion-duration, 250ms) var(--aequera-motion-easing, ease-in-out);
+  clip-path: inset(var(--aequera-ws-dot-top) 0 calc(100% - var(--aequera-ws-dot-bottom)) round 5px);
+  transition:
+    --aequera-ws-dot-top var(--aequera-ws-behind),
+    --aequera-ws-dot-bottom var(--aequera-ws-ahead);
+}
+
+#aequera-workspace-list[moving="up"]::after {
+  transition:
+    --aequera-ws-dot-top var(--aequera-ws-ahead),
+    --aequera-ws-dot-bottom var(--aequera-ws-behind);
 }
 
 :root[aequera-rail-end] #aequera-workspace-list::after {

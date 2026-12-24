@@ -811,15 +811,20 @@ add_task(async function test_revealed_rows_clear_the_edge_fade() {
 add_task(async function test_active_dot_travels_and_highlight_needs_the_widened_rail() {
   const ROOT = document.documentElement;
   const list = document.getElementById("aequera-workspace-list");
-  const circle = () => getComputedStyle(list, "::after");
-  /** The accent circle's top edge, in the list. */
-  const at = () => parseFloat(circle().translate.split(" ")[1] ?? 0);
+  /** The accent circle's top and bottom edges, in the list. */
+  const edges = () => {
+    const style = getComputedStyle(list, "::after");
+    return ["top", "bottom"].map(edge => parseFloat(style.getPropertyValue(`--aequera-ws-dot-${edge}`)));
+  };
+  const length = () => edges()[1] - edges()[0];
   const highlight = () => Number(getComputedStyle(list, "::before").opacity);
   const moving = () => list.getAnimations({ subtree: true }).filter(a => a.effect.pseudoElement == "::after");
   const restsOn = id => {
     const row = dockButtonFor(id);
     const dot = row.querySelector(".aequera-ws-dot").getBoundingClientRect();
-    return Math.abs(at() - (row.offsetTop + dot.top - row.getBoundingClientRect().top)) < 0.5;
+    const top = row.offsetTop + dot.top - row.getBoundingClientRect().top;
+    const [from, to] = edges();
+    return Math.abs(from - top) < 0.5 && Math.abs(to - top - dot.height) < 0.5;
   };
   await SpecialPowers.pushPrefEnv({
     set: [["aequera.motion.durationMs", 1000], ["aequera.rail.pinned", false]],
@@ -830,23 +835,40 @@ add_task(async function test_active_dot_travels_and_highlight_needs_the_widened_
   await TestUtils.waitForCondition(() => !ROOT.hasAttribute("aequera-rail-content-expanded"), "collapsed");
   await TestUtils.waitForCondition(() => highlight() == 0, "collapsed: no highlight, the dot says it");
   await TestUtils.waitForCondition(() => !moving().length && restsOn(personal), "on the active row's dot");
-  const dotStyle = getComputedStyle(dockButtonFor(work).querySelector(".aequera-ws-dot"));
-  for (const name of ["width", "height", "borderTopLeftRadius"]) {
-    is(circle()[name], dotStyle[name], `the active circle has the other dots' ${name}`);
-  }
+  const { width } = getComputedStyle(dockButtonFor(work).querySelector(".aequera-ws-dot"));
+  const circle = getComputedStyle(list, "::after");
+  is(circle.width, width, "the active circle is as wide as the other dots");
+  is(`${length()}px`, width, "and as tall");
+  ok(circle.clipPath.endsWith(`round ${parseFloat(width) / 2}px)`), `and round: ${circle.clipPath}`);
 
   const dotOpacity = id => Number(getComputedStyle(dockButtonFor(id).querySelector(".aequera-ws-dot")).opacity);
   await TestUtils.waitForCondition(() => dotOpacity(personal) == 0, "the gray dot does not show around it");
 
   ws().switchTo(play);
-  is(moving().length, 1, "a switch moves it");
+  is(moving().length, 2, "a switch moves both edges");
   Assert.greater(dotOpacity(play), 0, "the next dot stays until the circle gets there");
-  await TestUtils.waitForCondition(() => at() > dockButtonFor(work).offsetTop, "it is on its way");
+  /** The first frame on which the circle is well stretched, as its edges. */
+  const stretched = () =>
+    new Promise(resolve => {
+      const look = () => (length() > 20 ? resolve(edges()) : requestAnimationFrame(look));
+      look();
+    });
+  const down = await stretched();
+  const start = dockButtonFor(personal).offsetTop + 7;
+  Assert.greater(down[1] - (start + 10), down[0] - start, "going down, its bottom edge is ahead");
   // Back up while it still travels: from where it is, not from either row.
-  const top = at();
+  const before = edges();
+  ws().switchTo(personal);
+  edges().forEach((edge, i) => Assert.less(Math.abs(edge - before[i]), 12, "a switch during a switch does not jump"));
+  await TestUtils.waitForCondition(() => !moving().length && restsOn(personal), "and lands on the last choice, a circle");
+
+  ws().switchTo(play);
+  await TestUtils.waitForCondition(() => !moving().length && restsOn(play), "down again");
   ws().switchTo(work);
-  Assert.less(Math.abs(at() - top), 12, "a switch during a switch does not jump");
-  await TestUtils.waitForCondition(() => !moving().length && restsOn(work), "and lands on the last choice");
+  const up = await stretched();
+  const end = dockButtonFor(play).offsetTop + 7;
+  Assert.greater(end - up[0], end + 10 - up[1], "going up, its top edge is ahead");
+  await TestUtils.waitForCondition(() => !moving().length && restsOn(work), "a circle again");
 
   await SpecialPowers.pushPrefEnv({ set: [["aequera.rail.pinned", true]] });
   await TestUtils.waitForCondition(() => highlight() == 1, "widened: the row is highlighted");

@@ -849,12 +849,20 @@ var AequeraWorkspaces = (() => {
 
     /**
      * Tell the dock's CSS which row is active: it draws the accent circle and
-     * the highlight there, and they travel when the row changes. Rows are
-     * uniform, so an index is all it needs; nothing is measured.
+     * the highlight there, and they travel when the row changes, the circle
+     * stretching the way it is going (moving="up"|"down"). Rows are uniform,
+     * so an index is all it needs; nothing is measured.
      */
     placeActive() {
       const { workspaces, active } = this.state;
-      this.list.style.setProperty("--aequera-ws-index", workspaces.findIndex(w => w.id === active));
+      const { style } = this.list;
+      const from = Number(style.getPropertyValue("--aequera-ws-index"));
+      const index = workspaces.findIndex(w => w.id === active);
+      if (index !== from) {
+        this.list.setAttribute("moving", index < from ? "up" : "down");
+      }
+      style.setProperty("--aequera-ws-index", index);
+      style.setProperty("--aequera-ws-count", workspaces.length);
     },
   };
 
