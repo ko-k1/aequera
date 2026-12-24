@@ -46,7 +46,9 @@ this.aequeraVeil = class extends ExtensionAPI {
     });
     // Through Ad Veil's built-in resource URL: the script loader refuses the
     // file: root an unpacked (developer) build gives the add-on.
-    Services.scriptloader.loadSubScript(`${MODEL_BASE}model.js`, sandbox);
+    for (const script of ["site.js", "model.js"]) {
+      Services.scriptloader.loadSubScript(`${MODEL_BASE}${script}`, sandbox);
+    }
     this.model = sandbox.VeilModel;
     this.adHosts = new Set();
     this.modes = { off: new Set(), veil: new Set(), privateModes: new Map() };

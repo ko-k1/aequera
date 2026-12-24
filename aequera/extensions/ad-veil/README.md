@@ -28,7 +28,8 @@ Design, decisions, and measurements: `docs/design/ADS.md` and
 | `build-engine.sh` | Builds `addon/engine.wasm`; `--check` verifies the committed file |
 | `addon/` | The add-on, overlaid to `worktree/firefox/browser/aequera-adveil` |
 | `addon/background.js` | Compiles the lists, blocking `webRequest`, cosmetic injection, per-tab counts, per-site modes, messages |
-| `addon/model.js` | Pure model: sites and modes, settings validation, ad hosts, vault records (`model.test.mjs`); also loaded by the parent API |
+| `addon/site.js` | Which site a URL belongs to and when two are the same; loaded before `model.js` and, in every frame, before `content.js` (keep it small) |
+| `addon/model.js` | Pure model: modes, settings validation, ad hosts, vault records (`model.test.mjs`); also loaded by the parent API |
 | `addon/experiments/` | `aequeraVeil`: lifts tracking protection's ad blocks on veiled sites (parent process) |
 | `addon/vault.js` | The vault store (IndexedDB): hidden ads, daily blocked totals, saved ad images, prune, export, clear |
 | `addon/engine.js` | `engine.wasm` wrapper |

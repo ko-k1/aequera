@@ -21,6 +21,8 @@
 // stops at the first answer.
 
 (() => {
+  // site.js, loaded before this file.
+  const { siteKey, sameSite, CLICK_WINDOW_MS } = VeilSite;
   const CHUNK = 100;
   const MAX_TEXT = 400;
   // Smaller images are tracking pixels and spacers, not ads.
@@ -243,54 +245,47 @@
     return text.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
   }
 
-  // Cross-origin frames found in hidden slots: their own content script
-  // describes them, once the background knows they are ads.
-  const adFrameUrls = new Set();
-
-  // The documents of same-origin frames under `root` (an ad's friendly
-  // iframe, often about:blank written by a script), a few levels deep.
-  function frameDocuments(root, depth = 0) {
-    if (depth >= FRAME_DEPTH) {
-      return [];
-    }
-    const docs = [];
-    for (const frame of root.querySelectorAll("iframe, frame")) {
-      let doc = null;
-      try {
-        doc = frame.contentDocument;
-      } catch {
-        // Cross-origin.
-      }
-      if (doc?.body) {
-        docs.push(doc, ...frameDocuments(doc, depth + 1));
-      } else if (!doc && isWeb(frame.src) && !adFrameUrls.has(frame.src)) {
-        adFrameUrls.add(frame.src);
-        browser.runtime.sendMessage({ type: "adframes", urls: [frame.src] }).catch(() => {});
-      }
-    }
-    return docs;
-  }
-
-  // The documents an ad element shows: its own (a frame's, same-origin) and
-  // its frames'. A cross-origin frame is reported (it describes itself).
-  function adDocuments(root) {
-    if (!root.matches?.("iframe, frame")) {
-      return frameDocuments(root);
-    }
+  // The document `frame` shows (same-origin: an ad's friendly iframe, often
+  // about:blank written by a script) and those of the frames in it, a few
+  // levels deep. `onCrossOrigin` gets each frame that cannot be looked into.
+  function documentsOf(frame, onCrossOrigin, depth = 0) {
     let doc = null;
     try {
-      doc = root.contentDocument;
+      doc = frame.contentDocument;
     } catch {
       // Cross-origin.
     }
     if (doc?.body) {
-      return [doc, ...frameDocuments(doc, 1)];
+      return [doc, ...frameDocuments(doc, onCrossOrigin, depth + 1)];
     }
-    if (!doc && isWeb(root.src) && !adFrameUrls.has(root.src)) {
-      adFrameUrls.add(root.src);
-      browser.runtime.sendMessage({ type: "adframes", urls: [root.src] }).catch(() => {});
+    if (!doc) {
+      onCrossOrigin?.(frame);
     }
     return [];
+  }
+
+  // The documents of the frames under `root` (documentsOf).
+  function frameDocuments(root, onCrossOrigin, depth = 0) {
+    if (depth >= FRAME_DEPTH) {
+      return [];
+    }
+    return [...root.querySelectorAll("iframe, frame")].flatMap(frame => documentsOf(frame, onCrossOrigin, depth));
+  }
+
+  // Cross-origin frames found in hidden slots: their own content script
+  // describes them, once the background knows they are ads.
+  const adFrameUrls = new Set();
+
+  function reportAdFrame({ src }) {
+    if (isWeb(src) && !adFrameUrls.has(src)) {
+      adFrameUrls.add(src);
+      browser.runtime.sendMessage({ type: "adframes", urls: [src] }).catch(() => {});
+    }
+  }
+
+  // The documents an ad element shows: its own (a frame's) and its frames'.
+  function adDocuments(root) {
+    return root.matches?.("iframe, frame") ? documentsOf(root, reportAdFrame) : frameDocuments(root, reportAdFrame);
   }
 
   // The images in `scope`, the scope itself when it is one.
@@ -512,26 +507,6 @@
     }
   }
 
-  // Same-origin frame documents, without reporting cross-origin frames.
-  function sameOriginDocuments(root, depth = 0) {
-    const docs = [];
-    if (depth >= FRAME_DEPTH) {
-      return docs;
-    }
-    for (const frame of root.querySelectorAll("iframe, frame")) {
-      let doc = null;
-      try {
-        doc = frame.contentDocument;
-      } catch {
-        // Cross-origin.
-      }
-      if (doc?.body) {
-        docs.push(doc, ...sameOriginDocuments(doc, depth + 1));
-      }
-    }
-    return docs;
-  }
-
   // The element of this document that shows `element`: itself, or the frame
   // its document is in.
   function inThisDocument(element) {
@@ -545,7 +520,7 @@
   function hideLoaders(ads) {
     let count = 0;
     const now = Date.now();
-    for (const scope of [document, ...sameOriginDocuments(document)]) {
+    for (const scope of [document, ...frameDocuments(document)]) {
       for (const element of scope.querySelectorAll(URL_ELEMENTS)) {
         if (!pendingUrls.has(elementUrl(element))) {
           continue;
@@ -741,7 +716,6 @@
   // and what it was on, which the background asks for when the page opens a
   // window (VeilModel.popupVerdict), and which, in the top frame, stops a
   // script taking the page to another site on a click on plain content.
-  const CLICK_WINDOW_MS = 1000;
   const CONTROLS =
     "button, input, select, textarea, label, summary, option, video, audio, [contenteditable=''], [contenteditable='true'], [role='button'], [role='link'], [role='menuitem'], [role='tab'], [role='checkbox'], [role='switch'], [role='option']";
   // An element covering at least this share of the viewport with nothing to
@@ -781,38 +755,6 @@
   addEventListener("pointerdown", noteClick, { capture: true, passive: true });
   addEventListener("click", noteClick, { capture: true, passive: true });
 
-  // As VeilModel.siteKey (the background's), for the redirect guard. Keep
-  // the hosting-suffix list in step with model.js: it is what keeps one
-  // tenant of a shared platform (github.io, blogspot.com, ...) from passing
-  // for another tenant's own page.
-  const HOSTING_SUFFIXES = [
-    "blogspot.com", "wordpress.com", "tumblr.com", "weebly.com", "wixsite.com",
-    "github.io", "gitlab.io", "netlify.app", "vercel.app", "pages.dev",
-    "web.app", "firebaseapp.com", "onrender.com", "fly.dev", "glitch.me",
-    "surge.sh", "herokuapp.com", "azurewebsites.net", "cloudfront.net",
-    "s3.amazonaws.com", "workers.dev", "ondigitalocean.app",
-  ];
-
-  function siteKey(url) {
-    let host = "";
-    try {
-      host = new URL(url).hostname;
-    } catch {
-      return null;
-    }
-    if (!host || /^[\d.]+$/.test(host) || host.includes(":")) {
-      return host || null;
-    }
-    const labels = host.split(".");
-    for (const suffix of HOSTING_SUFFIXES) {
-      if (host == suffix || host.endsWith(`.${suffix}`)) {
-        return labels.slice(-(suffix.split(".").length + 1)).join(".");
-      }
-    }
-    const n = labels.length >= 3 && labels.at(-1).length == 2 && labels.at(-2).length <= 3 ? 3 : 2;
-    return labels.slice(-n).join(".");
-  }
-
   const withoutHash = url => url?.split("#")[0];
 
   // A script navigation (not the user's own, as following a link is) during
@@ -828,10 +770,10 @@
       }
       const click = lastClick && Date.now() - lastClick.time <= CLICK_WINDOW_MS ? lastClick : null;
       const to = event.destination.url;
-      if (!click || click.kind == "control" || !siteKey(to) || siteKey(to) == siteKey(location.href)) {
+      if (!click || click.kind == "control" || !siteKey(to) || sameSite(to, location.href)) {
         return;
       }
-      if (click.kind == "link" && (withoutHash(to) == withoutHash(click.href) || siteKey(to) == siteKey(click.href))) {
+      if (click.kind == "link" && (withoutHash(to) == withoutHash(click.href) || sameSite(to, click.href))) {
         return;
       }
       event.preventDefault();

@@ -32,7 +32,7 @@
     }
   },
   "background": {
-    "scripts": ["model.js", "engine.js", "vault.js", "background.js"],
+    "scripts": ["site.js", "model.js", "engine.js", "vault.js", "background.js"],
     "persistent": true
   },
   "browser_action": {
@@ -45,7 +45,7 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["procedural.js", "content.js"],
+      "js": ["site.js", "procedural.js", "content.js"],
       "run_at": "document_start",
       "all_frames": true
     }

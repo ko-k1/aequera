@@ -6,9 +6,9 @@
 
 // Ad Veil's pure model (docs/design/ADS.md): sites, settings, and vault
 // records. No browser APIs, so the same file runs in the background page and
-// under node:test (model.test.mjs).
+// under node:test (model.test.mjs). Loaded after site.js.
 
-var VeilModel = (() => {
+var VeilModel = (({ parse, siteOf, hostOf, siteKey, sameSite, CLICK_WINDOW_MS }) => {
   // Vault retention (ADS.md, Vault).
   const RETENTION_DAYS = 90;
   const MAX_ADS = 5000;
@@ -25,29 +25,6 @@ var VeilModel = (() => {
   // Per site (ADS.md, Model): block (default), veil (ads load and are
   // hidden, trackers stay blocked), or off.
   const MODES = Object.freeze(["block", "veil", "off"]);
-
-  function parse(url) {
-    try {
-      const parsed = new URL(url);
-      return parsed.protocol == "http:" || parsed.protocol == "https:" ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-
-  // The site a page belongs to, as the user names it: its host without a
-  // leading "www.". Null for anything that is not an http(s) page.
-  function siteOf(url) {
-    const parsed = parse(url);
-    if (!parsed || !parsed.hostname) {
-      return null;
-    }
-    return parsed.hostname.replace(/^www\./, "");
-  }
-
-  function hostOf(url) {
-    return parse(url)?.hostname || null;
-  }
 
   // The parent domain that can cover `host`, or null. Only names of two
   // labels or more cover others: a single label ("com", "localhost") covers
@@ -242,48 +219,6 @@ var VeilModel = (() => {
     }
     return { link, creative, text, loaded: raw.loaded === true && !!creative };
   }
-
-  // A site's key for "same site": the registrable domain, as an
-  // approximation of the public suffix list. Its last two host labels, three
-  // when the last two look like a country's second level (example.co.uk), or
-  // one more when the host is a tenant of a shared platform
-  // (evil.github.io and victim.github.io are different sites, not one).
-  //
-  // HOSTING_SUFFIXES: platforms where each `<name>.<suffix>` belongs to a
-  // different owner, so the name label is part of the key. Only unrelated-
-  // tenant platforms belong here (medium.com is one site and must not be);
-  // kept small on purpose, and overviewed by the country-code rule below.
-  // content.js duplicates this function (it does not load this file).
-  const HOSTING_SUFFIXES = [
-    "blogspot.com", "wordpress.com", "tumblr.com", "weebly.com", "wixsite.com",
-    "github.io", "gitlab.io", "netlify.app", "vercel.app", "pages.dev",
-    "web.app", "firebaseapp.com", "onrender.com", "fly.dev", "glitch.me",
-    "surge.sh", "herokuapp.com", "azurewebsites.net", "cloudfront.net",
-    "s3.amazonaws.com", "workers.dev", "ondigitalocean.app",
-  ];
-
-  function siteKey(url) {
-    const host = hostOf(url);
-    if (!host) {
-      return null;
-    }
-    if (/^[\d.]+$/.test(host) || host.includes(":")) {
-      return host;
-    }
-    const labels = host.split(".");
-    for (const suffix of HOSTING_SUFFIXES) {
-      if (host == suffix || host.endsWith(`.${suffix}`)) {
-        return labels.slice(-(suffix.split(".").length + 1)).join(".");
-      }
-    }
-    const n = labels.length >= 3 && labels.at(-1).length == 2 && labels.at(-2).length <= 3 ? 3 : 2;
-    return labels.slice(-n).join(".");
-  }
-
-  const sameSite = (a, b) => !!siteKey(a) && siteKey(a) == siteKey(b);
-
-  // How recent the click behind a new window must be to count (ms).
-  const CLICK_WINDOW_MS = 1000;
 
   // Whether a new window a page opened is a popup to close, from the click
   // behind it (content.js: { age, kind: "plain" | "link" | "control", href }):
@@ -696,7 +631,7 @@ var VeilModel = (() => {
     dayOf,
     cutoff,
   };
-})();
+})(typeof require == "function" ? require("./site.js") : VeilSite);
 
 if (typeof module == "object" && module.exports) {
   module.exports = VeilModel;
