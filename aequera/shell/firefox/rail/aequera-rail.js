@@ -43,8 +43,6 @@ var AequeraRail = (() => {
   const PREFS = {
     revamp: "sidebar.revamp",
     verticalTabs: "sidebar.verticalTabs",
-    openDelay: "aequera.hover.openDelayMs",
-    closeDelay: "aequera.hover.closeDelayMs",
     expandedWidth: "aequera.rail.expandedWidth",
     pinned: "aequera.rail.pinned",
     addressFocus: "aequera.rail.expandOnAddressFocus",
@@ -64,7 +62,7 @@ var AequeraRail = (() => {
     timer: 0,
     contentTimer: 0,
     /** Popups opened from inside the rail (context menus, tab menus). */
-    openPopups: new Set(),
+    openPopups: AequeraHover.openPopups(),
 
     /** The rail exists when vertical tabs run without the revamp launcher. */
     get active() {
@@ -84,36 +82,18 @@ var AequeraRail = (() => {
       return Math.min(MAX_EXPANDED_WIDTH, Math.max(MIN_EXPANDED_WIDTH, width));
     },
 
-    /** Forget popups that closed without popuphidden (removed while open). */
-    pruneOpenPopups() {
-      for (const popup of this.openPopups) {
-        if (!popup.isConnected || popup.state == "closed") {
-          this.openPopups.delete(popup);
-        }
-      }
-    },
-
     wantsExpanded() {
       if (!this.active) {
         return false;
       }
-      this.pruneOpenPopups();
       // A row being dragged holds the rail open, even while the pointer
       // is outside it (tear-off): coming back must find the same rows.
-      if (this.pinned || this.hover.hovered || this.openPopups.size || window.AequeraTabs?._drag) {
+      if (this.pinned || this.hover.hovered || this.openPopups.any() || window.AequeraTabs?._drag) {
         return true;
       }
-      // Focus holds apply in the active window only. Lowering a window
-      // clears the active window and then blurs, so focusout re-decides;
-      // raising focuses again (focusin).
-      if (Services.focus.activeWindow !== window) {
-        return false;
-      }
-      if (Services.prefs.getBoolPref(PREFS.addressFocus, true) && gURLBar.focused) {
-        return true;
-      }
-      const el = document.activeElement;
-      return !!el && this.container.contains(el) && el.matches(":focus-visible");
+      return AequeraHover.focusHolds(this.container, {
+        addressBar: Services.prefs.getBoolPref(PREFS.addressFocus, true),
+      });
     },
 
     /** Re-decide after `delay` ms; a newer call supersedes a pending one. */
@@ -169,10 +149,6 @@ var AequeraRail = (() => {
       this.update();
     },
 
-    delay(pref, fallback) {
-      return Services.prefs.getIntPref(pref, fallback);
-    },
-
     handleEvent(event) {
       switch (event.type) {
         case "focusin":
@@ -180,11 +156,11 @@ var AequeraRail = (() => {
           if (gURLBar.focused) {
             this.update();
           } else {
-            this.settle(this.delay(PREFS.openDelay, 40));
+            this.settle(AequeraHover.openDelay);
           }
           break;
         case "focusout":
-          this.settle(this.delay(PREFS.closeDelay, 150));
+          this.settle(AequeraHover.closeDelay);
           break;
         case "popupshown":
           if (this.container.contains(event.target.triggerNode)) {
@@ -194,7 +170,7 @@ var AequeraRail = (() => {
           break;
         case "popuphidden":
           if (this.openPopups.delete(event.target)) {
-            this.settle(this.delay(PREFS.closeDelay, 150));
+            this.settle(AequeraHover.closeDelay);
           }
           break;
         // Drag and drop sends no mouseover/mouseout, so drags are hover

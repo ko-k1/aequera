@@ -35,8 +35,6 @@
 var AequeraBookmarks = (() => {
   const PEEK_PREF = "aequera.bookmarks.hoverPeek";
   const VISIBILITY_PREF = "browser.toolbars.bookmarks.visibility";
-  const OPEN_DELAY_PREF = "aequera.hover.openDelayMs";
-  const CLOSE_DELAY_PREF = "aequera.hover.closeDelayMs";
   const ROOT = document.documentElement;
 
   const drawer = {
@@ -50,7 +48,7 @@ var AequeraBookmarks = (() => {
     hover: null,
     open: false,
     /** Menus and panels opened from the top bar or drawer while it was open. */
-    openPopups: new Set(),
+    openPopups: AequeraHover.openPopups(),
     height: 0,
     timer: 0,
     customizing: false,
@@ -67,27 +65,13 @@ var AequeraBookmarks = (() => {
       );
     },
 
-    /** Address bar focus, or keyboard focus anywhere in the top bar, in the
-     * active window. Lowering a window clears the active window and then
-     * blurs, so focusout re-decides; raising focuses again (focusin). */
+    /** Address bar focus, or keyboard focus anywhere in the top bar. */
     focusIntent() {
-      if (Services.focus.activeWindow !== window) {
-        return false;
-      }
-      if (gURLBar.focused) {
-        return true;
-      }
-      const el = document.activeElement;
-      return (
-        !!el &&
-        this.toolbox.contains(el) &&
-        !this.notifications?.contains(el) &&
-        el.matches(":focus-visible")
-      );
+      return AequeraHover.focusHolds(this.toolbox, { ignore: this.notifications });
     },
 
     wantsOpen() {
-      return this.active && (this.hover.hovered || this.openPopups.size > 0 || this.focusIntent());
+      return this.active && (this.hover.hovered || this.openPopups.any() || this.focusIntent());
     },
 
     /** A menu or panel of the top bar or drawer (not a tooltip). */
@@ -104,18 +88,8 @@ var AequeraBookmarks = (() => {
       this.timer = setTimeout(() => this.update(), delay);
     },
 
-    /** Forget popups that closed without popuphidden (removed while open). */
-    pruneOpenPopups() {
-      for (const popup of this.openPopups) {
-        if (!popup.isConnected || popup.state == "closed") {
-          this.openPopups.delete(popup);
-        }
-      }
-    },
-
     update() {
       clearTimeout(this.timer);
-      this.pruneOpenPopups();
       const open = this.wantsOpen();
       if (open !== this.open) {
         this.open = open;
@@ -131,7 +105,7 @@ var AequeraBookmarks = (() => {
      * control (the address bar is never removed). */
     syncRemovalWatch() {
       const watch =
-        this.open && (this.openPopups.size > 0 || (!gURLBar.focused && this.focusIntent()));
+        this.open && (this.openPopups.any() || (!gURLBar.focused && this.focusIntent()));
       if (watch === this.watchingRemovals) {
         return;
       }
@@ -145,9 +119,8 @@ var AequeraBookmarks = (() => {
 
     /** MutationObserver callback: a removal may have taken a hold away. */
     onRemovals() {
-      this.pruneOpenPopups();
       if (!this.wantsOpen()) {
-        this.settle(Services.prefs.getIntPref(CLOSE_DELAY_PREF, 150));
+        this.settle(AequeraHover.closeDelay);
       }
     },
 
@@ -164,11 +137,11 @@ var AequeraBookmarks = (() => {
           if (gURLBar.focused) {
             this.update();
           } else {
-            this.settle(Services.prefs.getIntPref(OPEN_DELAY_PREF, 40));
+            this.settle(AequeraHover.openDelay);
           }
           break;
         case "focusout":
-          this.settle(Services.prefs.getIntPref(CLOSE_DELAY_PREF, 150));
+          this.settle(AequeraHover.closeDelay);
           break;
         case "popupshown":
           // Holds an open drawer while in use; never opens a closed one (a
@@ -180,7 +153,7 @@ var AequeraBookmarks = (() => {
           break;
         case "popuphidden":
           if (this.openPopups.delete(event.target)) {
-            this.settle(Services.prefs.getIntPref(CLOSE_DELAY_PREF, 150));
+            this.settle(AequeraHover.closeDelay);
           }
           break;
         case "customizationstarting":

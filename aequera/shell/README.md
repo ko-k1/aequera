@@ -18,7 +18,7 @@ pref-gated browser patches. No telemetry, no network.
 | `aequera-main.js` | The window scripts, in load order, each loaded past the startup cache |
 | `aequera-frame.js` | `AequeraFrame`: publishes motion tokens and the frame material from prefs, owns the page's top inset |
 | `platform/` | What differs per OS, one directory each (`windows/`, `macos/`, `linux/`); a build packages only its own (below) |
-| `aequera-hover.js` | `AequeraHover`: hover tracking shared by the rail and the bookmarks drawer (hover delays; an open surface coming to lie under a resting pointer is hovered only once the pointer moves, presses, or scrolls) |
+| `aequera-hover.js` | `AequeraHover`: what holds the rail and the bookmarks drawer open: hover (an open surface coming to lie under a resting pointer is hovered only once the pointer moves, presses, or scrolls), focus, popups opened from them, and the delays they share |
 | `fullscreen/` | `AequeraFullscreen`: popups open whole in Wayland fullscreen |
 | `rail/` | The tab rail |
 | `workspaces/` | Workspaces + dock, sort tabs by site |
