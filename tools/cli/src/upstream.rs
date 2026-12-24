@@ -140,7 +140,7 @@ pub fn checkout(root: &Path, lock: &LockFile, target: &str) -> Result<CheckoutRe
         ));
     }
 
-    if git(&dir, &["cat-file", "-e", &format!("{want}^{{commit}}")]).is_err() {
+    if !has_commit(&dir, &want) {
         return Err(format!(
             "object {want} is not present locally; run `aequera upstream fetch` first"
         ));
@@ -167,20 +167,14 @@ pub fn checkout(root: &Path, lock: &LockFile, target: &str) -> Result<CheckoutRe
 /// Verify the managed checkout against the lock. State mismatches are
 /// reported (verified=false), never repaired: repair is an explicit update.
 pub fn verify(root: &Path, lock: &LockFile) -> Result<VerifyReport, String> {
-    let dir = root.join(CHECKOUT_RELATIVE);
-    if !dir.join(".git").exists() {
-        return Err(format!(
-            "no managed checkout at {}; run `aequera bootstrap` first",
-            dir.display()
-        ));
-    }
+    let dir = managed_checkout(root)?;
 
     let remote_url = git(&dir, &["remote", "get-url", "origin"])?;
     let remote_url = remote_url.trim().to_string();
     let remote_ok = remote_url == lock.upstream.repository.url;
 
     let want = &lock.upstream.revision.git;
-    let revision_exists = git(&dir, &["cat-file", "-e", &format!("{want}^{{commit}}")]).is_ok();
+    let revision_exists = has_commit(&dir, want);
 
     let head_sha = git(&dir, &["rev-parse", "HEAD"])
         .ok()
@@ -459,6 +453,71 @@ fn claim_placeholders(dir: &Path) -> Result<(), String> {
         std::fs::remove_file(&marker).map_err(|e| format!("{}: {e}", marker.display()))?;
     }
     Ok(())
+}
+
+/// The managed checkout, or an error naming the command that creates it.
+pub(crate) fn managed_checkout(root: &Path) -> Result<PathBuf, String> {
+    let dir = root.join(CHECKOUT_RELATIVE);
+    if !dir.join(".git").exists() {
+        return Err(format!(
+            "no managed checkout at {}; run `aequera bootstrap` first",
+            dir.display()
+        ));
+    }
+    Ok(dir)
+}
+
+/// Whether `sha` is a commit present in the repository at `dir`.
+fn has_commit(dir: &Path, sha: &str) -> bool {
+    git(dir, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).is_ok()
+}
+
+/// The candidate's SHA, once its commit is present in the managed checkout.
+pub(crate) fn require_candidate<'a>(
+    repo: &Path,
+    candidate: &'a LockFile,
+) -> Result<&'a str, String> {
+    let sha = &candidate.upstream.revision.git;
+    if !has_commit(repo, sha) {
+        return Err(format!(
+            "candidate {sha} is not present locally; run `aequera upstream update --to {}`",
+            candidate.upstream.resolved_from.ref_name
+        ));
+    }
+    Ok(sha)
+}
+
+/// The path of a generated worktree (`relative` to `root`), refused when it
+/// is behind a symlink. `worktree/` is gitignored, but a committed symlink by
+/// that name still materializes on checkout, and building through it would
+/// put the source tree outside the repository. The leaf is checked too: a
+/// link there would make every later check judge (and write touch) someone
+/// else's tree.
+pub(crate) fn worktree_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let mut path = root.to_path_buf();
+    for comp in Path::new(relative).components() {
+        path.push(comp);
+        if crate::fsutil::is_symlink(&path) {
+            return Err(format!(
+                "worktree path {relative} is behind symlink {}; refusing",
+                path.display()
+            ));
+        }
+    }
+    Ok(path)
+}
+
+/// Create `wt` as a detached worktree of the managed checkout at `sha`.
+pub(crate) fn add_worktree(repo: &Path, wt: &Path, sha: &str) -> Result<(), String> {
+    std::fs::create_dir_all(wt).map_err(|e| format!("{}: {e}", wt.display()))?;
+    claim_placeholders(wt)?;
+    // A worktree directory deleted by hand stays registered, and `worktree
+    // add` refuses a registered path: drop such stale records first.
+    git(repo, &["worktree", "prune"])?;
+    let dir = wt.display().to_string();
+    git(repo, &["worktree", "add", "--detach", &dir, sha])
+        .map(|_| ())
+        .map_err(|e| format!("git worktree add failed: {e}"))
 }
 
 /// Run git in `dir`, returning trimmed stdout or a loud stderr-bearing error.

@@ -317,20 +317,8 @@ pub fn check_candidate(
 ) -> Result<CandidateCheckReport, String> {
     let manifest = load_manifest(root, lock)?;
     require_base_matches(&manifest, lock)?;
-    let repo = root.join(upstream::CHECKOUT_RELATIVE);
-    if !repo.join(".git").exists() {
-        return Err(format!(
-            "no managed checkout at {}; run `aequera bootstrap` first",
-            repo.display()
-        ));
-    }
-    let want = &candidate.upstream.revision.git;
-    if upstream::git(&repo, &["cat-file", "-e", &format!("{want}^{{commit}}")]).is_err() {
-        return Err(format!(
-            "candidate {want} is not present locally; run `aequera upstream update --to {}`",
-            candidate.upstream.resolved_from.ref_name
-        ));
-    }
+    let repo = upstream::managed_checkout(root)?;
+    let want = upstream::require_candidate(&repo, candidate)?;
 
     let index = ScratchIndex::seeded(&repo, want)?;
     let mut files = Vec::new();
@@ -361,7 +349,7 @@ pub fn check_candidate(
         base_version: lock.upstream.version.clone(),
         base_sha: lock.upstream.revision.git.clone(),
         candidate_version: candidate.upstream.version.clone(),
-        candidate_sha: want.clone(),
+        candidate_sha: want.to_string(),
         clean: count(Applicability::Clean),
         three_way: count(Applicability::ThreeWay),
         conflicts: count(Applicability::Conflict),
@@ -727,15 +715,7 @@ pub(crate) fn require_base_matches(
 /// traversal series before the nightly `check` (which proves applicability).
 fn validate_manifest_pointers(root: &Path, manifest: &PatchManifest) -> Result<(), String> {
     for entry in &manifest.patches {
-        let series_rel = plain_relative("series", &entry.id, &entry.series)?;
-        let dir = root.join("patches").join(&series_rel);
-        if !dir.is_dir() {
-            return Err(format!(
-                "series {:?}: directory {} missing",
-                entry.id,
-                dir.display()
-            ));
-        }
+        series_dir(root, entry)?;
     }
     for overlay in &manifest.overlays {
         let source_rel = plain_relative("source", &overlay.id, &overlay.source)?;
@@ -785,10 +765,10 @@ fn check_series_file_name(id: &str, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolve a series entry to its ordered patch files.
-pub(crate) fn series_files(root: &Path, entry: &PatchEntry) -> Result<Vec<PathBuf>, String> {
-    // `series` comes from the manifest: validate before joining so
-    // `../../etc` cannot escape `patches/`.
+/// A series entry's directory, which must exist. `series` comes from the
+/// manifest: validated before joining, so `../../etc` cannot escape
+/// `patches/`.
+fn series_dir(root: &Path, entry: &PatchEntry) -> Result<PathBuf, String> {
     let series_rel = plain_relative("series", &entry.id, &entry.series)?;
     let dir = root.join("patches").join(&series_rel);
     if !dir.is_dir() {
@@ -798,6 +778,12 @@ pub(crate) fn series_files(root: &Path, entry: &PatchEntry) -> Result<Vec<PathBu
             dir.display()
         ));
     }
+    Ok(dir)
+}
+
+/// Resolve a series entry to its ordered patch files.
+pub(crate) fn series_files(root: &Path, entry: &PatchEntry) -> Result<Vec<PathBuf>, String> {
+    let dir = series_dir(root, entry)?;
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .flatten()
@@ -808,10 +794,7 @@ pub(crate) fn series_files(root: &Path, entry: &PatchEntry) -> Result<Vec<PathBu
     // A symlinked *.patch would apply bytes from outside the repo. Refuse
     // rather than follow: patches must be committed repo files.
     for p in &files {
-        if std::fs::symlink_metadata(p)
-            .map(|m| m.file_type().is_symlink())
-            .unwrap_or(false)
-        {
+        if crate::fsutil::is_symlink(p) {
             return Err(format!(
                 "series {:?}: {} is a symlink; refusing",
                 entry.id,
@@ -836,25 +819,7 @@ pub(crate) fn series_files(root: &Path, entry: &PatchEntry) -> Result<Vec<PathBu
 /// `git worktree add --detach` on first use; thereafter requires HEAD to
 /// match the lock (rebuilds are explicit: delete the directory).
 fn ensure_worktree_shell(root: &Path, lock: &LockFile) -> Result<PathBuf, String> {
-    // `worktree/` is gitignored, but a committed symlink by that name still
-    // materializes on checkout, and `create_dir_all`/`worktree add` would
-    // then build the source tree through it, outside the repository. The
-    // leaf is checked too: a link there would make the checks below judge
-    // (and later writes touch) someone else's tree.
-    let mut cur = root.to_path_buf();
-    for comp in Path::new(WORKTREE_RELATIVE).components() {
-        cur.push(comp);
-        if std::fs::symlink_metadata(&cur)
-            .map(|m| m.file_type().is_symlink())
-            .unwrap_or(false)
-        {
-            return Err(format!(
-                "worktree path {WORKTREE_RELATIVE} is behind symlink {}; refusing",
-                cur.display()
-            ));
-        }
-    }
-    let wt = root.join(WORKTREE_RELATIVE);
+    let wt = upstream::worktree_path(root, WORKTREE_RELATIVE)?;
     let sha = &lock.upstream.revision.git;
     if lock::substantive_present(&wt) {
         let head = upstream::git(&wt, &["rev-parse", "HEAD"])
@@ -868,39 +833,12 @@ fn ensure_worktree_shell(root: &Path, lock: &LockFile) -> Result<PathBuf, String
         }
         return Ok(wt);
     }
-    // Claim skeleton placeholders, then create the linked worktree.
-    std::fs::create_dir_all(&wt).map_err(|e| format!("{}: {e}", wt.display()))?;
-    let marker = wt.join(".gitkeep");
-    if marker.is_file() {
-        std::fs::remove_file(&marker).map_err(|e| format!("{}: {e}", marker.display()))?;
-    }
-    let repo = root.join(upstream::CHECKOUT_RELATIVE);
-    if !repo.join(".git").exists() {
-        return Err(format!(
-            "no managed checkout at {}; run `aequera bootstrap` first",
-            repo.display()
-        ));
-    }
-    // A worktree directory deleted by hand stays registered, and `worktree
-    // add` refuses a registered path: drop such stale records first.
-    upstream::git(&repo, &["worktree", "prune"])?;
-    upstream::git(
-        &repo,
-        &[
-            "worktree",
-            "add",
-            "--detach",
-            &wt.display().to_string(),
-            sha,
-        ],
-    )
-    .map_err(|e| format!("git worktree add failed: {e}"))?;
+    // The checkout first: without one, nothing on disk changes.
+    let repo = upstream::managed_checkout(root)?;
+    upstream::add_worktree(&repo, &wt, sha)?;
     Ok(wt)
 }
 
-/// A temporary Git index file, seeded from a tree-ish and deleted on drop.
-/// Patches applied with `--cached` land only here, never in a working tree
-/// or its real index.
 /// `git apply` with whitespace handling pinned: a global `apply.whitespace`
 /// of `fix` or `error` would rewrite or refuse patch lines, so the series
 /// would apply differently per machine. `nowarn` applies the bytes as
@@ -917,46 +855,27 @@ pub(crate) fn git_apply(
     upstream::git_with_env(dir, &args, envs)
 }
 
+/// A temporary Git index file, seeded from a tree-ish and deleted on drop.
+/// Patches applied with `--cached` land only here, never in a working tree
+/// or its real index.
 pub(crate) struct ScratchIndex {
     path: PathBuf,
 }
 
 impl ScratchIndex {
     pub(crate) fn seeded(wt: &Path, treeish: &str) -> Result<Self, String> {
-        // Exclusive creation (O_EXCL): a predictable /tmp path without
-        // `create_new` lets an attacker pre-create a symlink and have
-        // `git read-tree/write-tree` follow it. Retry with a per-attempt
-        // counter so parallel processes never collide.
-        for attempt in 0..100 {
-            let path = std::env::temp_dir().join(format!(
-                "aequera-check-index-{}-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_nanos())
-                    .unwrap_or_default(),
-                attempt
-            ));
-            match std::fs::OpenOptions::new()
+        let path = crate::fsutil::create_unique_temp("check-index", |path| {
+            std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
-                .open(&path)
-            {
-                Ok(_) => {
-                    let index = Self { path };
-                    if let Err(e) =
-                        upstream::git_with_env(wt, &["read-tree", treeish], &index.env())
-                    {
-                        std::fs::remove_file(&index.path).ok();
-                        return Err(format!("could not seed scratch index: {e}"));
-                    }
-                    return Ok(index);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(format!("could not create scratch index: {e}")),
-            }
-        }
-        Err("could not create unique scratch index after 100 attempts".into())
+                .open(path)
+                .map(|_| ())
+        })?;
+        // Dropped (and so deleted) when seeding fails.
+        let index = Self { path };
+        upstream::git_with_env(wt, &["read-tree", treeish], &index.env())
+            .map_err(|e| format!("could not seed scratch index: {e}"))?;
+        Ok(index)
     }
 
     fn env(&self) -> [(&str, &Path); 1] {
@@ -979,8 +898,7 @@ impl ScratchIndex {
         git_apply(wt, &["--cached", "-3"], &patch, &self.env()).map(|_| Applicability::ThreeWay)
     }
 
-    /// Paths left unmerged by a failed 3-way apply, sorted and deduplicated.
-    /// Resolve every unmerged path to its pre-patch content (stage 2, or
+    /// After a failed 3-way apply, resolve every unmerged path to its pre-patch content (stage 2, or
     /// absent if it had none), keeping the patch's cleanly merged paths so
     /// later patches that build on them still see them. Returns the
     /// resolved paths in index order.

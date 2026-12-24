@@ -867,8 +867,8 @@ fn upstream_status(json: bool) -> ExitCode {
     let Some((root, l)) = load_context(json) else {
         return ExitCode::FAILURE;
     };
-    let checkout_present = lock::substantive_present(&root.join("upstream/firefox"));
-    let worktree_present = lock::substantive_present(&root.join("worktree/firefox"));
+    let checkout_present = lock::substantive_present(&root.join(upstream::CHECKOUT_RELATIVE));
+    let worktree_present = lock::substantive_present(&root.join(patch::WORKTREE_RELATIVE));
     // Reported, never fatal: a bad candidate must not hide the lock.
     let (candidate_json, candidate_line) = match lock::load_candidate(&root, &l) {
         Ok(None) => (serde_json::Value::Null, "none".to_string()),
