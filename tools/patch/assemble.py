@@ -20,6 +20,8 @@ import re
 import sys
 from pathlib import Path
 
+# The same list as tools/cli/src/rebase.rs, which exports headers back to patch
+# files (kept equal by tests/unit/build/test_assemble.py).
 REQUIRED_HEADER_FIELDS = (
     "Subject:",
     "Why Firefox source must change:",
@@ -28,6 +30,9 @@ REQUIRED_HEADER_FIELDS = (
     "Validation:",
     "Upstream risk:",
 )
+
+# `[PATCH] <layer>: <description>`, `[PATCH n/m] ...` in a longer series.
+_SUBJECT = re.compile(r"\[PATCH(?: \d+/\d+)?\] [^\s:]+: \S")
 
 # git's quote.c escapes, for unquote_c_style-faithful decoding.
 _C_ESCAPES = {
@@ -214,6 +219,34 @@ def _check_target(target: str, diff_file: str, line: str) -> None:
         raise SystemExit(1)
 
 
+def header_problems(header: str) -> list[str]:
+    """What keeps `header` from answering the patch rule; empty when it does.
+
+    A field counts only at the start of a line, as in rebase.rs: the words in
+    running text are not an answer. Its value is the rest of that line or the
+    lines up to the next field.
+    """
+    values = {}
+    field = None
+    for line in header.splitlines():
+        start = next((f for f in REQUIRED_HEADER_FIELDS if line.startswith(f)), None)
+        if start:
+            field = start
+            line = line[len(start) :].lstrip(":")
+            values[field] = ""
+        if field:
+            values[field] += line.strip()
+    problems = []
+    for name in REQUIRED_HEADER_FIELDS:
+        if name not in values:
+            problems.append(f"missing patch-rule field {name!r}")
+        elif not values[name]:
+            problems.append(f"patch-rule field {name!r} is empty")
+    if values.get("Subject:") and not _SUBJECT.match(values["Subject:"]):
+        problems.append("Subject must be '[PATCH] <layer>: <description>'")
+    return problems
+
+
 def main(diff_file: str, header_file: str, out_patch: str) -> int:
     repo = Path(__file__).resolve().parents[2]
     diff_path = _inside_repo(Path(diff_file), repo)
@@ -233,12 +266,9 @@ def main(diff_file: str, header_file: str, out_patch: str) -> int:
         return 1
     with open(header_path, encoding="utf-8") as handle:
         header = handle.read()
-    missing = [f for f in REQUIRED_HEADER_FIELDS if f not in header]
-    if missing:
-        print(
-            f"{header_file}: missing patch-rule fields {missing}; refusing",
-            file=sys.stderr,
-        )
+    problems = header_problems(header)
+    if problems:
+        print(f"{header_file}: {'; '.join(problems)}; refusing", file=sys.stderr)
         return 1
     if not header.endswith("\n"):
         header += "\n"

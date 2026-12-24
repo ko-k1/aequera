@@ -15,11 +15,12 @@ cannot see Windows paths); skipped where none is found.
 """
 
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+from bash_host import BASH
 
 ROOT = Path(__file__).resolve().parents[3]
 BUILD = ROOT / "tools" / "build"
@@ -32,25 +33,6 @@ HOOKS = (
     "aequera_platform_prepare_dist",
     "aequera_platform_test_prefs",
 )
-
-
-def find_bash():
-    found = shutil.which("bash")
-    if os.name != "nt":
-        return found
-    # On Windows, PATH may name WSL's launcher (System32, WindowsApps) first;
-    # use the bash that ships with Git instead.
-    if found and "system32" not in found.lower() and "windowsapps" not in found.lower():
-        return found
-    git = shutil.which("git")
-    if git:
-        candidate = Path(git).resolve().parents[1] / "bin" / "bash.exe"
-        if candidate.is_file():
-            return str(candidate)
-    return None
-
-
-BASH = find_bash()
 
 
 def posix(path):
